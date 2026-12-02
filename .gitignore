@@ -1,0 +1,10 @@
+# Desktop runtime local data & browser profile
+desktop/data/
+
+# Python & PyInstaller artifacts
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+*.spec

@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Evergreen Run Planner — Self Test</title>
+</head>
+<body>
+  <pre id="selftest-output">RUNNING...</pre>
+  <script type="module">
+    import {
+      calculateVdot,
+      computeHrZonesFromLthr,
+      computePacesFromRace,
+      createDefaultState,
+      formatPace,
+      resolveHrZones,
+      resolvePaces
+    } from '../js/physiology.js';
+    import { METHOD_DEFINITIONS, evaluateDoseSufficiency } from '../js/methods.js';
+    import { generateTrainingPlan } from '../js/scheduler.js';
+    import { exportConfigJSON, exportToCSV, exportToICS, parseImportedConfigJSON } from '../js/exporters.js';
+    import { renderIntensitySvgChart, renderVolumeSvgChart } from '../js/charts.js';
+
+    const logs = [];
+    let failures = 0;
+
+    function assert(cond, msg) {
+      if (!cond) {
+        failures++;
+        logs.push('FAIL: ' + msg);
+      } else {
+        logs.push('PASS: ' + msg);
+      }
+    }
+
+    try {
+      // 1. Daniels-Gilbert VDOT & Paces for 19:00 5K
+      const vdot = calculateVdot(5.0, 1140);
+      assert(vdot >= 52.3 && vdot <= 53.3, `VDOT 5K 19:00 expected ~52.8, got ${vdot.toFixed(2)}`);
+
+      const { paces, predictions } = computePacesFromRace(5.0, 1140);
+      assert(paces.lt2.fast >= 235 && paces.lt2.slow <= 250, `LT2 pace ~4:02/km, got ${formatPace(paces.lt2.fast)}-${formatPace(paces.lt2.slow)}`);
+      assert(paces.mp.fast >= 255 && paces.mp.slow <= 270, `MP pace ~4:20/km, got ${formatPace(paces.mp.fast)}-${formatPace(paces.mp.slow)}`);
+      assert(paces.easy.fast >= 295 && paces.easy.slow <= 345, `Easy pace ~5:05-5:35/km, got ${formatPace(paces.easy.fast)}-${formatPace(paces.easy.slow)}`);
+      assert(predictions['HM'] > 5000 && predictions['HM'] < 5600, `HM prediction reasonable: ${predictions['HM']}s`);
+
+      // 2. LTHR 178 HR zones (including dedicated CV zone) & Manual HR Override
+      const hr178 = computeHrZonesFromLthr(178);
+      assert(hr178.easy.cap === 145, `Easy cap for 178 expected 145, got ${hr178.easy.cap}`);
+      assert(hr178.subTShort.cap === 175, `Sub-T short cap expected 175, got ${hr178.subTShort.cap}`);
+      assert(hr178.cv && hr178.cv.min === 173 && hr178.cv.max === 180, `Dedicated CV HR zone for 178 expected 173-180, got ${hr178.cv?.min}-${hr178.cv?.max}`);
+      assert(hr178.lt2.lthr === 178, 'LT2 anchor expected 178');
+
+      const manualHrState = createDefaultState();
+      manualHrState.hrMode = 'manual';
+      manualHrState.manualHrZones.easy = { min: 118, max: 138, cap: 141 };
+      const resolvedHr = resolveHrZones(manualHrState);
+      assert(resolvedHr.easy.cap === 141, `Manual HR cap propagation failed: got ${resolvedHr.easy.cap}`);
+
+      // 3. Manual Pace Override, Manual Race Predictions & Weather Condition Pace Adjuster
+      const manualPaceState = createDefaultState();
+      manualPaceState.paceMode = 'manual';
+      manualPaceState.manualPaces.subTMed = { fast: 240, slow: 246 };
+      manualPaceState.manualPaces.mp = { fast: 250, slow: 255 };
+      const resolvedManual = resolvePaces(manualPaceState);
+      assert(resolvedManual.paces.subTMed.fast === 240 && resolvedManual.paces.subTMed.slow === 246, 'Manual pace override works');
+      assert(resolvedManual.predictions['M'] === Math.round(250 * 42.195), `Manual Marathon prediction updated: ${resolvedManual.predictions['M']}s`);
+
+      const hotState = createDefaultState();
+      hotState.weatherCondition = 'hot_humid';
+      const hotPaces = resolvePaces(hotState);
+      const hotHr = resolveHrZones(hotState);
+      assert(hotPaces.paces.subTMed.fast > paces.subTMed.fast && hotPaces.paces.strides.fast === paces.strides.fast, 'Hot/Humid slows Sub-T pace while keeping alactic strides unchanged');
+      assert(hotHr.subTShort.cap === hr178.subTShort.cap, 'Hot/Humid keeps LTHR HR caps unchanged');
+
+      // 4. All 10 Methods: Integrity, Explicit Recovery Modality Audit & Stimulus Equivalence Audit
+      assert(METHOD_DEFINITIONS.length === 10, `Expected 10 training methods, found ${METHOD_DEFINITIONS.length}`);
+      const validRecCodes = new Set(['must_jog', 'must_float', 'walk_or_stand', 'must_walk', 'jog_or_walk', 'any']);
+
+      for (const m of METHOD_DEFINITIONS) {
+        const stW = createDefaultState();
+        stW.method = m.id;
+        stW.planMode = 'continuous';
+        stW.durationValue = 8;
+        stW.durationUnit = 'weeks';
+        stW.startDate = '2026-12-07'; // Monday
+        const planW = generateTrainingPlan(stW);
+
+        assert(planW.totalDays === 56, `${m.id} 8w expected 56 days, got ${planW.totalDays}`);
+        assert(planW.weeks.length === 8, `${m.id} 8w expected 8 weeks, got ${planW.weeks.length}`);
+        assert(Number.isFinite(planW.summary.avgWeeklyKm) && planW.summary.avgWeeklyKm > 30, `${m.id} avgWeeklyKm valid: ${planW.summary.avgWeeklyKm}`);
+        const fridays = planW.days.filter((d) => d.dow === 5);
+        assert(fridays.every((d) => d.workout.type === 'rest' && d.workout.estKm === 0), `${m.id} Friday rest day respected (0 km)`);
+
+        // Deload & Ratchet checks
+        assert(planW.weeks[3].isDeload === true, `${m.id} week 4 flagged as deload`);
+        assert(planW.weeks[3].totalMin < planW.weeks[1].totalMin, `${m.id} deload week reduces minutes (${planW.weeks[3].totalMin} < ${planW.weeks[1].totalMin})`);
+        const w5RatchetDays = planW.days.filter((d) => d.weekIndex === 4 && d.ratchetNote);
+        assert(w5RatchetDays.length === 1, `${m.id} Week 5 has exactly 1 HR Ratchet checkpoint`);
+
+        let segMathOk = true;
+        let wuDupOk = true;
+        let optionsOk = true;
+        let recModeOk = true;
+        let stimMatchOk = true;
+        let z1PurityOk = true;
+        let restZeroOk = true;
+        const nonOptimalMsgs = [];
+
+        for (const day of planW.days) {
+          if (!day.options || day.options.length < 4) optionsOk = false;
+          const primaryStim = day.options[0].stimulusTag;
+          if (!primaryStim) stimMatchOk = false;
+
+          for (const opt of day.options) {
+            if (opt.stimulusTag !== primaryStim) stimMatchOk = false;
+            const segSum = (opt.segments || []).reduce((s, x) => s + x.durationMin, 0);
+            if (segSum !== opt.totalMin) segMathOk = false;
+            const wuSegCount = (opt.segments || []).filter((s) => /Easy Warm-Up/i.test(s.text)).length;
+            if (wuSegCount > 1) wuDupOk = false;
+
+            if (!day.isDeload && opt.doseCheck && opt.doseCheck.status !== 'optimal') {
+              nonOptimalMsgs.push(`${day.dateISO} ${opt.optionId}: ${opt.doseCheck.status} (${opt.doseCheck.metricValue} vs ${opt.doseCheck.rangeText})`);
+            }
+
+            // Every REC segment must have an explicit recoveryMode
+            for (const seg of (opt.segments || [])) {
+              if (seg.phase === 'REC') {
+                if (!seg.recoveryMode || !validRecCodes.has(seg.recoveryMode.code) || !seg.recoveryMode.reason) {
+                  recModeOk = false;
+                }
+              }
+            }
+
+            // Stimulus purity checks
+            if (primaryStim === 'Zero-Impact Systemic Recovery') {
+              if (opt.estKm !== 0 || opt.type !== 'rest') restZeroOk = false;
+            }
+            if (primaryStim.includes('Zone 1 Aerobic Base') || primaryStim.includes('Capillary Long Run')) {
+              if (opt.intensityMinutes.z2_mp > 0 || opt.intensityMinutes.z3_subT > 0 || opt.intensityMinutes.z4_ceiling > 0) {
+                z1PurityOk = false;
+              }
+            }
+          }
+        }
+        assert(segMathOk, `${m.id} exact segment duration sum === totalMin across all options`);
+        assert(wuDupOk, `${m.id} zero duplicate Easy Warm-Up overwrites`);
+        assert(optionsOk, `${m.id} every day has 4 workout alternatives`);
+        assert(recModeOk, `${m.id} every REC segment has explicit recoveryMode + reason`);
+        assert(stimMatchOk, `${m.id} 100% same stimulusTag across all alternatives`);
+        assert(z1PurityOk, `${m.id} Pure Z1 easy days/options have zero Z2/Z3/Z4 leakage`);
+        assert(restZeroOk, `${m.id} Rest day options are all 0 km running impact`);
+        assert(nonOptimalMsgs.length === 0, `${m.id} all non-deload options evaluate to optimal default dose (${nonOptimalMsgs[0] || 'ok'})`);
+
+        // Months mode
+        const stM = createDefaultState();
+        stM.method = m.id;
+        stM.planMode = 'continuous';
+        stM.durationValue = 3;
+        stM.durationUnit = 'months';
+        stM.startDate = '2026-12-01';
+        const planM = generateTrainingPlan(stM);
+        assert(planM.totalDays >= 89 && planM.totalDays <= 92, `${m.id} 3 months day count valid: ${planM.totalDays}`);
+      }
+
+      // 5. Flat-Only Mode (excludeHills = true) Strict Audit across ALL 10 methods & ALL options
+      const hillRegex = /\b(hill|hills|uphill)\b/i;
+      let hillLeak = null;
+      for (const m of METHOD_DEFINITIONS) {
+        const stFlat = createDefaultState();
+        stFlat.method = m.id;
+        stFlat.excludeHills = true;
+        stFlat.ceilingVariant = 'hills';
+        stFlat.planMode = 'race';
+        stFlat.startDate = '2026-12-07';
+        stFlat.raceDate = '2027-01-17';
+        const planFlat = generateTrainingPlan(stFlat);
+        for (const day of planFlat.days) {
+          for (const opt of day.options) {
+            if (
+              hillRegex.test(opt.title) ||
+              hillRegex.test(opt.badge) ||
+              hillRegex.test(opt.subtitle) ||
+              (opt.segments || []).some((s) => hillRegex.test(s.text))
+            ) {
+              hillLeak = `${m.id} ${day.dateISO} ${opt.optionId}: ${opt.title}`;
+            }
+          }
+        }
+      }
+      assert(!hillLeak, `Flat-Only mode (excludeHills=true) leak check: ${hillLeak || 'clean across all 10 methods'}`);
+
+      // 6. Target Race Date Mode, Deep Taper Segment Math, Stimulus Equivalence & Race-Week Spacing Audit
+      const raceCases = [
+        { dist: '5K', taperMode: 'suggested', expectedTaper: 7 },
+        { dist: 'HM', taperMode: 'suggested', expectedTaper: 14 },
+        { dist: 'M', taperMode: 'suggested', expectedTaper: 21 },
+        { dist: 'HM', taperMode: 'custom', customDays: 0, expectedTaper: 0 },
+        { dist: 'M', taperMode: 'custom', customDays: 5, expectedTaper: 5 }
+      ];
+
+      for (const rc of raceCases) {
+        const st = createDefaultState();
+        st.planMode = 'race';
+        st.startDate = '2026-12-07';
+        st.raceDate = '2027-02-28';
+        st.targetRaceDistId = rc.dist;
+        st.taperMode = rc.taperMode;
+        if (rc.customDays !== undefined) st.customTaperDays = rc.customDays;
+
+        const plan = generateTrainingPlan(st);
+        assert(plan.effectiveTaperDays === rc.expectedTaper, `Race ${rc.dist} (${rc.taperMode}) expected taper=${rc.expectedTaper}, got ${plan.effectiveTaperDays}`);
+        const lastDay = plan.days[plan.days.length - 1];
+        assert(lastDay.isRaceDay && lastDay.workout.type === 'race' && lastDay.options.length === 4, `Race ${rc.dist} final day is Race Day with 4 pacing options`);
+
+        // Verify all taper options share stimulusTag, exact segment sum, and REC modes
+        let taperMathOk = true;
+        let taperStimOk = true;
+        let taperRecOk = true;
+        for (const day of plan.days) {
+          const pStim = day.options[0].stimulusTag;
+          for (const opt of day.options) {
+            if (opt.stimulusTag !== pStim) taperStimOk = false;
+            const sSum = (opt.segments || []).reduce((s, x) => s + x.durationMin, 0);
+            if (sSum !== opt.totalMin) taperMathOk = false;
+            for (const seg of (opt.segments || [])) {
+              if (seg.phase === 'REC' && (!seg.recoveryMode || !validRecCodes.has(seg.recoveryMode.code))) taperRecOk = false;
+            }
+          }
+        }
+        assert(taperMathOk, `Race ${rc.dist} (${rc.taperMode}) taper segment sum === totalMin`);
+        assert(taperStimOk, `Race ${rc.dist} (${rc.taperMode}) taper alternatives share identical stimulusTag`);
+        assert(taperRecOk, `Race ${rc.dist} (${rc.taperMode}) taper REC segments have explicit recoveryMode`);
+
+        // Race-week spacing check (D-6..D-1): zero back-to-back quality days, and D-3 strictly Easy or Rest when taper >= 6
+        if (rc.expectedTaper >= 6) {
+          const raceWeekDays = plan.days.filter((d) => d.daysOut !== null && d.daysOut >= 1 && d.daysOut <= 6);
+          const qualityInRaceWeek = raceWeekDays.filter((d) => d.workout.intensityMinutes.z3_subT > 0 || d.workout.intensityMinutes.z2_mp > 0);
+          assert(qualityInRaceWeek.length <= 1, `Race ${rc.dist} Race Week has <=1 sharpening session (found ${qualityInRaceWeek.length})`);
+          const d3 = plan.days.find((d) => d.daysOut === 3);
+          assert(d3 && d3.workout.intensityMinutes.z3_subT === 0 && d3.workout.intensityMinutes.z2_mp === 0, `Race ${rc.dist} D-3 is strictly Easy or Rest`);
+        }
+      }
+
+      // Interactive alternative swap test
+      const swapState = createDefaultState();
+      swapState.startDate = '2026-12-07';
+      swapState.durationValue = 2;
+      const basePlan = generateTrainingPlan(swapState);
+      const tueDay = basePlan.days[1]; // Tuesday Sub-T
+      const altOpt = tueDay.options[1];
+      swapState.selectedAlternatives[tueDay.dateISO] = altOpt.optionId;
+      const swappedPlan = generateTrainingPlan(swapState);
+      assert(swappedPlan.days[1].workout.optionId === altOpt.optionId && swappedPlan.days[1].isAlternativeActive, 'Alternative workout swap updates day.workout cleanly');
+      assert(swappedPlan.days[1].workout.stimulusTag === tueDay.workout.stimulusTag, 'Swapped workout preserves exact same stimulusTag');
+
+      // 7. Exporters & Charts
+      const ics = exportToICS(swappedPlan, swapState);
+      assert(ics.includes('BEGIN:VCALENDAR') && ics.includes('Recovery Rule:') && ics.includes('Dose Check:') && ics.includes('Alternatives:') && ics.includes('END:VCALENDAR'), 'ICS includes Recovery Rule, Dose Check & Alternatives');
+      const csv = exportToCSV(swappedPlan, swapState);
+      const csvLines = csv.trim().split('\n');
+      assert(csvLines.length === swappedPlan.totalDays + 1 && csvLines[0].includes('Recovery_Rule') && csvLines[0].includes('Dose_Check') && csvLines[0].includes('Stimulus'), `CSV headers & row count ok (${csvLines.length})`);
+      const jsonStr = exportConfigJSON(swapState);
+      const restored = parseImportedConfigJSON(jsonStr, createDefaultState());
+      assert(restored.lthr === 178 && restored.selectedAlternatives[tueDay.dateISO] === altOpt.optionId, 'JSON export/import preserves alternatives');
+      const volSvg = renderVolumeSvgChart(swappedPlan, 'km');
+      const intSvg = renderIntensitySvgChart(swappedPlan);
+      assert(volSvg.includes('<svg') && intSvg.includes('<svg'), 'SVG charts generated');
+
+      // 8. Repetition Sufficiency & Interactive Rep Override Audit
+      const stNsa = createDefaultState();
+      stNsa.method = 'pure_nsa';
+      stNsa.startDate = '2026-12-07';
+      stNsa.durationValue = 4;
+      stNsa.durationUnit = 'weeks';
+      const nsaBase = generateTrainingPlan(stNsa);
+      const nsaW1Tue = nsaBase.days[1];
+      const nsaW1Thu = nsaBase.days[3];
+      const nsaW1Sat = nsaBase.days[5];
+      const optShort3m = nsaW1Tue.options.find((o) => o.optionId === 'subt_short_3m');
+      assert(optShort3m && optShort3m.repConfig.reps === 10, `NSA subt_short_3m default reps === 10 (got ${optShort3m?.repConfig?.reps})`);
+      assert(nsaW1Thu.workout.optionId === 'subt_med_6m' && nsaW1Thu.workout.repConfig.reps === 5, `NSA subt_med_6m default reps === 5 (got ${nsaW1Thu.workout.repConfig?.reps})`);
+      assert(nsaW1Sat.workout.optionId === 'subt_long_10m' && nsaW1Sat.workout.repConfig.reps === 3, `NSA subt_long_10m default reps === 3 (got ${nsaW1Sat.workout.repConfig?.reps})`);
+
+      const stPol = createDefaultState();
+      stPol.method = 'polarized';
+      stPol.startDate = '2026-12-07';
+      stPol.durationValue = 2;
+      const polBase = generateTrainingPlan(stPol);
+      const polThu = polBase.days[3];
+      assert(polThu.workout.optionId === 'subt_ext_7m' && polThu.workout.repConfig.reps === 5, `Polarized subt_ext_7m default reps === 5 (got ${polThu.workout.repConfig?.reps})`);
+
+      const stSeil = createDefaultState();
+      stSeil.method = 'seiler_polarized';
+      stSeil.startDate = '2026-12-07';
+      stSeil.durationValue = 2;
+      const seilBase = generateTrainingPlan(stSeil);
+      const seilTue = seilBase.days[1];
+      const optSeil6x5 = seilTue.options.find((o) => o.optionId === 'seiler_6x5');
+      const optBillat = seilBase.days[12].options.find((o) => o.optionId === 'ceil_billat_3030');
+      assert(seilTue.workout.repConfig.reps === 4, `Seiler 4x8m default reps === 4 (got ${seilTue.workout.repConfig?.reps})`);
+      assert(optSeil6x5 && optSeil6x5.repConfig.reps === 6, `Seiler 6x5m default reps === 6 (got ${optSeil6x5?.repConfig?.reps})`);
+      assert(optBillat && optBillat.repConfig.secondary === 2 && optBillat.repConfig.reps === 12, `Billat 30/30 default 2x12 (got ${optBillat?.repConfig?.secondary}x${optBillat?.repConfig?.reps})`);
+
+      // evaluateDoseSufficiency boundaries
+      assert(evaluateDoseSufficiency({ category: 'subt_standard', metricValue: 18, volumeScale: 1.0, weekdayMin: 60 }).status === 'light', 'Dose check 18m subT -> light');
+      assert(evaluateDoseSufficiency({ category: 'subt_standard', metricValue: 30, volumeScale: 1.0, weekdayMin: 60 }).status === 'optimal', 'Dose check 30m subT -> optimal');
+      assert(evaluateDoseSufficiency({ category: 'subt_standard', metricValue: 36, volumeScale: 1.0, weekdayMin: 60 }).status === 'aggressive', 'Dose check 36m subT -> aggressive');
+      assert(evaluateDoseSufficiency({ category: 'subt_standard', metricValue: 42, volumeScale: 1.0, weekdayMin: 60 }).status === 'excessive', 'Dose check 42m subT -> excessive');
+
+      // Per-date rep override + Global rep override + Deload scaling
+      const repState = createDefaultState();
+      repState.method = 'pure_nsa';
+      repState.startDate = '2026-12-07';
+      repState.durationValue = 4;
+      repState.customRepsByDate[nsaW1Thu.dateISO] = { subt_med_6m: { reps: 6 } };
+      repState.globalRepOverrides['subt_short_1k'] = { reps: 9 };
+      const repPlan = generateTrainingPlan(repState);
+      const rW1Thu = repPlan.days[3];
+      const rW2Thu = repPlan.days[10];
+      const rW1ThuSegSum = rW1Thu.workout.segments.reduce((s, x) => s + x.durationMin, 0);
+      assert(
+        rW1Thu.workout.repConfig.reps === 6 &&
+        rW1Thu.workout.repConfig.scope === 'date' &&
+        rW1Thu.workout.totalMin > nsaW1Thu.workout.totalMin &&
+        rW1Thu.workout.estKm > nsaW1Thu.workout.estKm &&
+        rW1Thu.workout.doseCheck.status === 'aggressive' &&
+        rW1ThuSegSum === rW1Thu.workout.totalMin,
+        `Per-date override 6x6m updates duration (${rW1Thu.workout.totalMin}m), dist, dose (${rW1Thu.workout.doseCheck?.status}) without CD collapse`
+      );
+      assert(rW2Thu.workout.repConfig.reps === 5 && rW2Thu.workout.repConfig.scope === 'default', `Per-date override stays isolated from Week 2 Thu (reps=${rW2Thu.workout.repConfig?.reps})`);
+
+      const w1Tue = repPlan.days[1].workout;
+      const w2Tue = repPlan.days[8].workout;
+      const w3Tue = repPlan.days[15].workout;
+      const w4Tue = repPlan.days[22].workout;
+      const w4TueSegSum = w4Tue.segments.reduce((s, x) => s + x.durationMin, 0);
+      assert(
+        w1Tue.repConfig.reps === 9 && w2Tue.repConfig.reps === 9 && w3Tue.repConfig.reps === 9 && w1Tue.repConfig.scope === 'global',
+        'Global rep override subt_short_1k=9 applies across normal weeks 1-3'
+      );
+      assert(
+        w4Tue.repConfig.reps < 9 && w4TueSegSum === w4Tue.totalMin,
+        `Deload Week 4 scales global rep override cleanly (${w4Tue.repConfig.reps} < 9, segSum=${w4TueSegSum})`
+      );
+
+      // Multi-set secondary override (30/15s -> 3 x 12 = 18 min ON)
+      const stMulti = createDefaultState();
+      stMulti.method = 'polarized';
+      stMulti.startDate = '2026-12-07';
+      stMulti.durationValue = 2;
+      stMulti.globalRepOverrides['ceil_3015'] = { reps: 12, secondary: 3 };
+      const multiPlan = generateTrainingPlan(stMulti);
+      const multiTue = multiPlan.days[1].workout;
+      const multiSegSum = multiTue.segments.reduce((s, x) => s + x.durationMin, 0);
+      const multiMain = multiTue.segments.find((s) => s.phase === 'MAIN');
+      assert(
+        multiTue.repConfig.reps === 12 &&
+        multiTue.repConfig.secondary === 3 &&
+        multiMain.durationMin === 18 &&
+        multiSegSum === multiTue.totalMin,
+        `Multi-set override 3x12 30/15s gives 18 min ON & segSum=${multiSegSum}`
+      );
+
+      // Backup JSON preserves customRepsByDate & globalRepOverrides
+      const repJson = exportConfigJSON(repState);
+      const repRestored = parseImportedConfigJSON(repJson, createDefaultState());
+      assert(
+        repRestored.customRepsByDate?.[nsaW1Thu.dateISO]?.subt_med_6m?.reps === 6 &&
+        repRestored.globalRepOverrides?.subt_short_1k?.reps === 9,
+        'JSON backup preserves customRepsByDate & globalRepOverrides'
+      );
+    } catch (err) {
+      failures++;
+      logs.push('EXCEPTION: ' + (err && err.stack ? err.stack : String(err)));
+    }
+
+    const header = failures === 0 ? 'SELFTEST_PASSED' : `SELFTEST_FAILED (${failures})`;
+    document.getElementById('selftest-output').textContent = `${header}\n\n${logs.join('\n')}`;
+  </script>
+</body>
+</html>

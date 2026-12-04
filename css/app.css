@@ -328,3 +328,21 @@ tr.lbl td { background: var(--bg-soft); font-weight: 650; font-size: 12px; }
   .day { padding: 4px 8px; }
   a { color: inherit; text-decoration: none; }
 }
+
+/* ---------- distance suitability ---------- */
+.dchips { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.dchip {
+  display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 650; border: 1px solid var(--line-soft); white-space: nowrap;
+}
+.dchip.r3 { background: var(--good); color: #fff; border-color: transparent; }
+.dchip.r2 { background: var(--good-soft); color: var(--good); border-color: transparent; }
+.dchip.r1 { background: var(--bg-soft); color: var(--ink-3); }
+.dchip.r0 { background: transparent; color: var(--ink-3); opacity: .42; text-decoration: line-through; }
+table.t td.rcell { text-align: center; font-weight: 700; font-size: 12px; }
+table.t td.rcell.r3 { background: var(--good); color: #fff; }
+table.t td.rcell.r2 { background: var(--good-soft); color: var(--good); }
+table.t td.rcell.r1 { background: var(--bg-soft); color: var(--ink-3); }
+table.t td.rcell.r0 { color: var(--ink-3); opacity: .3; }
+table.t th.rot { text-align: center; }
+.matrix-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; align-items: center; }

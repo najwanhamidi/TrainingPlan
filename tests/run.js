@@ -31,6 +31,10 @@ const baseState = {
   excludeHills: false, includeStrength: false, deloadEvery: 0, overrides: {}
 };
 const Zres = Z.resolve(baseState);
+/* Templates that only make sense in a long-run slot, and stimuli that exist
+ * only as hill work. */
+const LONG_SLOT = /^(long_|maf_long|b2b_|vert_long)/;
+const HILL_ONLY = { hill_short: 1, hill_long: 1, vert: 1, downhill: 1 };
 
 /* ================= util ================= */
 t('clock formatting round-trips', () => {
@@ -206,14 +210,14 @@ t('every template builds in a weekday and a long-run slot', () => {
 });
 t('no session overruns its slot by more than 10%', () => {
   const ctx = { zones: Zres.zones, unit: 'km', slotMin: 62 };
-  Lib.TEMPLATES.filter((tp) => !/^long|maf_long/.test(tp.id)).forEach((tp) => {
+  Lib.TEMPLATES.filter((tp) => !LONG_SLOT.test(tp.id)).forEach((tp) => {
     const b = Lib.build(tp.id, ctx);
     ok(b.totalMin <= 62 * 1.12, tp.id + ' runs ' + b.totalMin + ' min in a 62 min slot');
   });
 });
 t('every dose lands inside its band with default settings', () => {
   Lib.TEMPLATES.forEach((tp) => {
-    const slot = /long|maf_long/.test(tp.id) ? 122 : 62;
+    const slot = LONG_SLOT.test(tp.id) ? 122 : 62;
     const b = Lib.build(tp.id, { zones: Zres.zones, unit: 'km', slotMin: slot });
     if (!b.dose) return;
     ok(b.dose.verdict !== 'low' && b.dose.verdict !== 'high', tp.id + ' dose ' + b.dose.verdict + ' (' + b.dose.value + ' ' + b.dose.unit + ')');
@@ -228,7 +232,7 @@ t('alternatives always share the stimulus', () => {
 t('every stimulus with alternatives offers at least one flat option', () => {
   Object.keys(Lib.BY_STIM).forEach((st) => {
     const flat = Lib.BY_STIM[st].filter((tp) => tp.terrain !== 'hill');
-    if (st === 'hill_short' || st === 'hill_long') return;   // hill-only by definition
+    if (HILL_ONLY[st]) return;   // these stimuli only exist as hill work
     ok(flat.length > 0, st + ' has no flat option');
   });
 });
@@ -436,6 +440,108 @@ t('easy running dominates every method', () => {
     ok(p.summary.tid.easy > 45, m.id + ' only ' + p.summary.tid.easy.toFixed(0) + '% easy');
     ok(p.summary.tid.hard < 25, m.id + ' ' + p.summary.tid.hard.toFixed(0) + '% hard');
   });
+});
+
+
+/* ================= distance suitability ================= */
+t('every method declares race-distance suitability and a note', () => {
+  Meth.METHODS.forEach((m) => {
+    ok(m.dist && typeof m.dist === 'object', m.id + ' has no dist map');
+    ok(m.distNote && m.distNote.length > 20, m.id + ' has no distance note');
+    const keys = Object.keys(m.dist);
+    ok(keys.length > 0, m.id + ' rates no distance');
+    keys.forEach((k) => {
+      ok(Meth.DISTANCES.some((d) => d.k === k), m.id + ' rates unknown distance ' + k);
+      ok([1, 2, 3].indexOf(m.dist[k]) >= 0, m.id + ' bad rating for ' + k);
+    });
+    ok(keys.some((k) => m.dist[k] === 3), m.id + ' is not "built for" any distance');
+  });
+});
+t('every race distance has methods built for it', () => {
+  Meth.DISTANCES.forEach((d) => {
+    const ideal = Meth.METHODS.filter((m) => Meth.suitability(m, d.k) === 3);
+    ok(ideal.length >= 2, d.k + ' has only ' + ideal.length + ' method(s) built for it');
+  });
+});
+t('suitability and bestDistances agree', () => {
+  const m = Meth.get('hansons_sos');
+  eq(Meth.suitability(m, 'm'), 3);
+  eq(Meth.suitability(m, '800'), 0);
+  ok(Meth.bestDistances(m).some((d) => d.k === 'm'));
+  ok(!Meth.bestDistances(m).some((d) => d.k === '800'));
+});
+t('race ids map onto distance keys', () => {
+  Pl.RACES.forEach((r) => {
+    ok(Object.prototype.hasOwnProperty.call(Meth.RACE_TO_DIST, r.id), 'no distance mapping for race ' + r.id);
+  });
+  eq(Meth.RACE_TO_DIST.m, 'm');
+  eq(Meth.RACE_TO_DIST['50k'], 'ultra');
+});
+t('a mismatched method and target race raises a notice', () => {
+  const st = Object.assign({}, baseState, { methodId: 'billat_vvo2', mode: 'race', raceId: 'm', raceDate: '2027-03-28' });
+  const p = Pl.plan(st, Z.resolve(st));
+  ok(p.summary.notices.some((n) => /not a Marathon method/.test(n.text)), 'expected a suitability warning');
+  const st2 = Object.assign({}, baseState, { methodId: 'hansons_sos', mode: 'race', raceId: 'm', raceDate: '2027-03-28' });
+  const p2 = Pl.plan(st2, Z.resolve(st2));
+  ok(!p2.summary.notices.some((n) => /not a/.test(n.text)), 'a matched method should not warn');
+});
+
+/* ================= the new methods ================= */
+t('the library grew without breaking anything', () => {
+  ok(Meth.METHODS.length >= 36, 'expected at least 36 methods, got ' + Meth.METHODS.length);
+  ok(Lib.TEMPLATES.length >= 138, 'expected at least 138 workouts, got ' + Lib.TEMPLATES.length);
+  ok(Object.keys(Lib.BY_STIM).length >= 33, 'expected at least 33 stimuli');
+});
+t('back-to-back weeks put two long runs on consecutive days', () => {
+  const st = Object.assign({}, baseState, { methodId: 'koop_ultra', variant: 'alternate', durationValue: 4 });
+  const p = Pl.plan(st, Z.resolve(st));
+  const b2b = p.weeks.filter((w) => w.b2bDay != null);
+  ok(b2b.length >= 1, 'no back-to-back week was produced');
+  b2b.forEach((w) => {
+    const first = w.days.find((d) => d.b2bFirst);
+    const second = w.days.find((d) => d.b2bSecond);
+    ok(first && second, 'back-to-back pair incomplete');
+    eq(U.diffDays(first.iso, second.iso), 1, 'the two long runs must be consecutive');
+    ok(second.sessions[0].stim === 'b2b_long', 'day two should carry the back-to-back stimulus');
+    ok(first.sessions[0].totalMin > second.sessions[0].totalMin, 'day two should be the shorter of the pair');
+  });
+});
+t('heart-rate-controlled sessions state the ceiling and the floor', () => {
+  const b = Lib.build('gerschler_200', { zones: Zres.zones, unit: 'km', slotMin: 62 });
+  const lbl = b.segments.find((s) => s.phase === 'LBL');
+  ok(lbl, 'no rule line in the session');
+  ok(/heart rate reaches/.test(lbl.text) && /falls to/.test(lbl.text), 'the rule must name both bounds');
+  ok(/stop/.test(lbl.text), 'the rule must say when to stop');
+});
+t('build-up runs never contain a recovery', () => {
+  ['buildup_kenyan', 'buildup_3stage', 'buildup_long_fin', 'buildup_2stage'].forEach((id) => {
+    const b = Lib.build(id, { zones: Zres.zones, unit: 'km', slotMin: 62 });
+    eq(b.segments.filter((s) => s.phase === 'REC').length, 0, id + ' has a recovery in it');
+  });
+});
+t('build-up stages get progressively faster', () => {
+  const b = Lib.build('buildup_kenyan', { zones: Zres.zones, unit: 'km', slotMin: 62 });
+  const work = b.segments.filter((s) => s.phase === 'RUN' || s.phase === 'WORK');
+  let prev = Infinity;
+  work.forEach((s) => {
+    if (!s.paceSec) return;
+    ok(s.paceSec <= prev + 0.5, 'build-up went backwards at "' + s.text + '"');
+    prev = s.paceSec;
+  });
+});
+t('terrain-only stimuli substitute when hills are excluded', () => {
+  ['mountain_vert', 'koop_ultra'].forEach((id) => {
+    const st = Object.assign({}, baseState, { methodId: id, excludeHills: true, durationValue: 4 });
+    const p = Pl.plan(st, Z.resolve(st));
+    p.weeks.forEach((w) => w.days.forEach((d) => d.sessions.forEach((s) => {
+      eq(s.terrain === 'hill', false, id + ' kept a hill session');
+    })));
+    ok(p.summary.notices.some((n) => /terrain-led/.test(n.text)), id + ' should warn that hills are its point');
+  });
+});
+t('strides are not counted as high intensity', () => {
+  const b = Lib.build('easy_strides', { zones: Zres.zones, unit: 'km', slotMin: 62 });
+  eq(b.split.hard, 0, 'strides should not register as hard minutes');
 });
 
 /* ================= exports ================= */

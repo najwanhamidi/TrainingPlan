@@ -1,7 +1,7 @@
 {
   "name": "Evergreen Run Planner",
   "short_name": "Evergreen Run",
-  "description": "Non-periodised running training plans from 28 documented methods, with pace and heart-rate zones from seven race calculators and six heart-rate systems.",
+  "description": "Non-periodised running training plans from 36 documented methods, each labelled for the race distances it suits,, with pace and heart-rate zones from seven race calculators and six heart-rate systems.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

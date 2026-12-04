@@ -11,6 +11,7 @@
     unit: 'km',
     theme: 'light',
     methodId: 'nsa_evergreen',
+    distFilter: '',
     variant: 'balanced',
     sex: 'm',
     lthr: 178,
@@ -73,9 +74,14 @@
   function buildSidebar() {
     // family filter
     const fam = $('fam-sel');
-    fam.innerHTML = '<option value="">All families (' + Meth.METHODS.length + ' methods)</option>' +
+    fam.innerHTML = '<option value="">All families</option>' +
       Meth.FAMILIES.map((f) => '<option value="' + esc(f) + '">' + esc(f) + ' (' + Meth.METHODS.filter((m) => m.family === f).length + ')</option>').join('');
-    fam.onchange = () => { renderMethodCards(fam.value); };
+    fam.onchange = () => { render(); };
+
+    const ds = $('dist-sel');
+    ds.innerHTML = '<option value="">Any distance</option>' +
+      Meth.DISTANCES.map((d) => '<option value="' + d.k + '">' + esc(d.label) + '</option>').join('');
+    ds.onchange = () => { S.distFilter = ds.value; render(); };
 
     // race distances
     $('race-dist').innerHTML = E.INPUT_DIST.map((d) => '<option value="' + d.k + '">' + esc(d.label) + '</option>').join('');
@@ -91,13 +97,43 @@
     $('long-day').innerHTML = dayOpts;
   }
 
-  function renderMethodCards(family) {
-    const list = Meth.METHODS.filter((m) => !family || m.family === family);
+  function distChips(m, max) {
+    const rated = Meth.DISTANCES.map((d) => ({ d: d, r: Meth.suitability(m, d.k) })).filter((x) => x.r > 0);
+    rated.sort((a2, b2) => b2.r - a2.r);
+    const show = max ? rated.slice(0, max) : rated;
+    return '<span class="dchips">' + show.map((x) =>
+      '<span class="dchip r' + x.r + '" title="' + esc(Meth.RATING[x.r]) + '">' + esc(x.d.short) + '</span>').join('') +
+      (max && rated.length > max ? '<span class="dchip r1">+' + (rated.length - max) + '</span>' : '') + '</span>';
+  }
+
+  function filteredMethods() {
+    const fam = $('fam-sel') ? $('fam-sel').value : '';
+    return Meth.METHODS.filter((m) => {
+      if (fam && m.family !== fam) return false;
+      if (S.distFilter && Meth.suitability(m, S.distFilter) < 2) return false;
+      return true;
+    });
+  }
+
+  function renderMethodCards() {
+    const list = filteredMethods();
+    const note = $('dist-filter-note');
+    if (note) {
+      const d = Meth.DISTANCES.find((x) => x.k === S.distFilter);
+      note.textContent = S.distFilter
+        ? list.length + ' of ' + Meth.METHODS.length + ' methods suit ' + d.label + '. ' + d.note
+        : Meth.METHODS.length + ' methods. Filter by the distance you actually want to race.';
+    }
+    if (!list.length) {
+      $('method-cards').innerHTML = '<div class="notice warn"><span class="ic">!</span><span>No method matches both filters. Widen one of them.</span></div>';
+      return;
+    }
     $('method-cards').innerHTML = list.map((m) => (
       '<div class="mcard' + (m.id === S.methodId ? ' on' : '') + '" data-m="' + m.id + '">' +
       '<div class="mt">' + esc(m.name) + '</div>' +
+      '<div class="mm">' + distChips(m, 5) + '</div>' +
       '<div class="mm"><span class="pill">' + esc(m.tag) + '</span><span class="pill">' + esc((Meth.TID[m.tid] || {}).label || '') + '</span><span class="pill">' + m.cycleWeeks + '-wk cycle</span></div>' +
-      '<div class="ms">' + esc(m.summary.slice(0, 150)) + (m.summary.length > 150 ? '…' : '') + '</div>' +
+      '<div class="ms">' + esc(m.summary.slice(0, 140)) + (m.summary.length > 140 ? '…' : '') + '</div>' +
       '</div>'
     )).join('');
     Array.prototype.forEach.call($('method-cards').querySelectorAll('.mcard'), (el) => {
@@ -113,7 +149,7 @@
 
   function syncSidebar() {
     const m = Meth.get(S.methodId);
-    $('sum-method').textContent = m.short;
+    $('sum-method').textContent = m.short + (S.distFilter ? ' · ' + (Meth.DISTANCES.find((d) => d.k === S.distFilter) || {}).short : '');
     $('sum-fitness').textContent = zones.paceLabel + ' · ' + zones.hrLabel;
     $('sum-sched').textContent = S.mode === 'race' ? 'race ' + U.fmtDate(S.raceDate, 'short') : plan.totalWeeks + ' weeks';
     $('sum-opts').textContent = [S.excludeHills ? 'no hills' : null, S.includeStrength ? 'strength' : null, S.weather !== 'ideal' ? zones.weather.label.split(' ')[0].toLowerCase() : null].filter(Boolean).join(' · ') || 'default';
@@ -172,6 +208,7 @@
     $('weather').value = S.weather;
     $('weather-note').textContent = zones.weather.note;
 
+    if ($('dist-sel')) $('dist-sel').value = S.distFilter || '';
     setSeg('unit-seg', 'unit', S.unit);
     const vd = zones.raceOk && zones.computed.results.vdot && zones.computed.results.vdot.metrics
       ? zones.computed.results.vdot.metrics.vdot : null;
@@ -252,7 +289,9 @@
     h += '<div class="card"><div class="hd"><div style="flex:1 1 auto;min-width:0"><h3>' + esc(m.name) + '</h3>' +
       '<div class="small muted">' + esc(m.qualityDays) + ' · ' + m.cycleWeeks + '-week rolling cycle · ' + esc((Meth.TID[m.tid] || {}).label) + '</div></div>' +
       '<button class="btn sm no-print" data-goto="methods">Read the method →</button></div>' +
-      '<div class="bd"><p style="margin:0">' + esc(m.summary) + '</p>' +
+      '<div class="bd"><div style="margin:0 0 10px">' + distChips(m) + '</div>' +
+      '<p style="margin:0">' + esc(m.summary) + '</p>' +
+      '<p class="small muted" style="margin:8px 0 0"><strong>Race distances:</strong> ' + esc(m.distNote) + '</p>' +
       (plan.mode === 'race' && plan.race ? '<p class="small muted" style="margin:8px 0 0">Target: <strong>' + esc(plan.race.label) + '</strong> on ' + U.fmtDate(plan.raceISO) + '. Taper begins ' + U.fmtDate(plan.taper.start) + ' (' + plan.taperDays + ' days). ' + esc(Pl.TAPER_EVIDENCE) + '</p>' : '') +
       '</div></div>';
 
@@ -605,12 +644,20 @@
    * Methods tab
    * ================================================================== */
   function renderMethods() {
-    let h = '<div class="card"><div class="bd"><h3>All ' + Meth.METHODS.length + ' methods</h3>' +
+    const shown = filteredMethods();
+    const shownIds = {};
+    shown.forEach((m) => { shownIds[m.id] = 1; });
+    const dsel = Meth.DISTANCES.find((x) => x.k === S.distFilter);
+    let h = '<div class="card"><div class="bd"><h3>' +
+      (S.distFilter ? shown.length + ' methods for ' + esc(dsel.label) : 'All ' + Meth.METHODS.length + ' methods') + '</h3>' +
+      (S.distFilter ? '<p class="small muted" style="margin:6px 0 0">Filtered by race distance in the sidebar. ' + esc(dsel.note) + ' <button class="btn sm" id="clear-dist" style="margin-left:6px">Show all</button></p>' : '') +
       '<p class="small muted" style="margin:6px 0 0">Every method here is a rolling microcycle rather than a periodised block, so the plan repeats indefinitely and you stay close to race-ready the whole time. Click a method to select it. Research notes are given so you can judge the evidence yourself — some of these models are far better supported than others, and that is said where it matters.</p></div></div>';
 
     Meth.FAMILIES.forEach((fam) => {
+      const inFam = shown.filter((m) => m.family === fam);
+      if (!inFam.length) return;
       h += '<h3 style="margin:18px 0 8px">' + esc(fam) + '</h3>';
-      Meth.METHODS.filter((m) => m.family === fam).forEach((m) => {
+      inFam.forEach((m) => {
         const on = m.id === S.methodId;
         h += '<div class="mdetail"' + (on ? ' style="border-color:var(--accent)"' : '') + '>' +
           '<div class="mhd"><div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap">' +
@@ -619,7 +666,9 @@
           '<button class="btn ' + (on ? '' : 'primary') + ' sm" data-pick="' + m.id + '"' + (on ? ' disabled' : '') + '>' + (on ? 'Selected' : 'Use this method') + '</button>' +
           '</div></div><div class="mbd">' +
           '<p>' + esc(m.summary) + '</p>' +
+          '<div style="margin:0 0 10px">' + distChips(m) + '</div>' +
           '<dl class="deflist">' +
+          '<dt>Race distances</dt><dd>' + esc(m.distNote) + '</dd>' +
           '<dt>Best for</dt><dd>' + esc(m.bestFor) + '</dd>' +
           '<dt>Why it works</dt><dd>' + esc(m.why) + '</dd>' +
           '<dt>Research</dt><dd>' + esc(m.research) + '</dd>' +
@@ -642,9 +691,84 @@
       });
     });
     $('tab-methods').innerHTML = h;
+    if ($('clear-dist')) $('clear-dist').onclick = () => { S.distFilter = ''; render(); };
     Array.prototype.forEach.call(document.querySelectorAll('[data-pick]'), (b) => {
       b.onclick = () => {
         S.methodId = b.getAttribute('data-pick');
+        const m = Meth.get(S.methodId);
+        S.variant = m.variants ? m.variants[0].id : null;
+        S.overrides = {};
+        S.tab = 'plan';
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+    });
+  }
+
+
+  /* ================================================================== *
+   * Matrix tab — every method against every race distance
+   * ================================================================== */
+  function renderMatrix() {
+    const D = Meth.DISTANCES;
+    const sel = S.distFilter;
+    let h = '<div class="card"><div class="bd"><h3>Which method for which distance</h3>' +
+      '<p class="small muted" style="margin:6px 0 10px">Every method rated against every race distance. Click a column heading to filter the method list in the sidebar to that distance; click a row to select that method. A blank cell means the method is not aimed at that distance — it may still build useful fitness, but it will not make you specifically good at it.</p>' +
+      '<div class="matrix-legend">' +
+      '<span><span class="dchip r3">3</span> Built for it</span>' +
+      '<span><span class="dchip r2">2</span> Works well</span>' +
+      '<span><span class="dchip r1">1</span> Usable with adjustment</span>' +
+      '<span class="muted">blank — not what it is for</span></div></div></div>';
+
+    h += '<div class="card"><div class="bd tight"><div class="tbl-wrap"><table class="t"><thead><tr>' +
+      '<th>Method</th><th>Family</th>' +
+      D.map((d) => '<th class="rot num" style="cursor:pointer" data-dcol="' + d.k + '" title="' + esc(d.note) + '">' +
+        esc(d.short) + (sel === d.k ? ' ●' : '') + '</th>').join('') +
+      '</tr></thead><tbody>';
+
+    const sorted = Meth.METHODS.slice().sort((a2, b2) => {
+      if (sel) {
+        const diff = Meth.suitability(b2, sel) - Meth.suitability(a2, sel);
+        if (diff) return diff;
+      }
+      return Meth.FAMILIES.indexOf(a2.family) - Meth.FAMILIES.indexOf(b2.family);
+    });
+
+    sorted.forEach((m) => {
+      const on = m.id === S.methodId;
+      h += '<tr' + (on ? ' style="outline:2px solid var(--accent);outline-offset:-2px"' : '') + '>' +
+        '<td style="cursor:pointer" data-mrow="' + m.id + '"><strong>' + esc(m.short) + '</strong>' +
+        '<div class="tiny muted">' + esc(m.name) + '</div></td>' +
+        '<td class="small muted">' + esc(m.family) + '</td>' +
+        D.map((d) => {
+          const r = Meth.suitability(m, d.k);
+          return '<td class="rcell r' + r + '">' + (r || '') + '</td>';
+        }).join('') + '</tr>';
+    });
+    h += '</tbody></table></div></div></div>';
+
+    // best picks per distance
+    h += '<div class="card"><div class="hd"><h3>Shortlist by distance</h3></div><div class="bd">';
+    D.forEach((d) => {
+      const ideal = Meth.METHODS.filter((m) => Meth.suitability(m, d.k) === 3);
+      const good = Meth.METHODS.filter((m) => Meth.suitability(m, d.k) === 2);
+      h += '<h4 style="margin:12px 0 4px">' + esc(d.label) + '</h4>' +
+        '<p class="small muted" style="margin:0 0 5px">' + esc(d.note) + '</p>' +
+        '<div class="dchips" style="margin-bottom:4px">' +
+        ideal.map((m) => '<button class="dchip r3" data-mrow="' + m.id + '" style="cursor:pointer;border:0">' + esc(m.short) + '</button>').join('') +
+        '</div>' +
+        (good.length ? '<div class="dchips"><span class="tiny muted">also works:</span>' +
+          good.map((m) => '<button class="dchip r2" data-mrow="' + m.id + '" style="cursor:pointer;border:0">' + esc(m.short) + '</button>').join('') + '</div>' : '');
+    });
+    h += '</div></div>';
+
+    $('tab-matrix').innerHTML = h;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dcol]'), (el) => {
+      el.onclick = () => { const k = el.getAttribute('data-dcol'); S.distFilter = S.distFilter === k ? '' : k; render(); };
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-mrow]'), (el) => {
+      el.onclick = () => {
+        S.methodId = el.getAttribute('data-mrow');
         const m = Meth.get(S.methodId);
         S.variant = m.variants ? m.variants[0].id : null;
         S.overrides = {};
@@ -855,13 +979,14 @@
   }
 
   function renderActiveTab() {
-    ['plan', 'zones', 'methods', 'workouts', 'analytics', 'about'].forEach((t) => {
+    ['plan', 'zones', 'methods', 'matrix', 'workouts', 'analytics', 'about'].forEach((t) => {
       $('tab-' + t).classList.toggle('hidden', t !== S.tab);
     });
     Array.prototype.forEach.call($('tabs').querySelectorAll('button'), (b) => b.classList.toggle('on', b.getAttribute('data-tab') === S.tab));
     if (S.tab === 'plan') renderPlan();
     else if (S.tab === 'zones') renderZones();
     else if (S.tab === 'methods') renderMethods();
+    else if (S.tab === 'matrix') renderMatrix();
     else if (S.tab === 'workouts') renderWorkouts();
     else if (S.tab === 'analytics') renderAnalytics();
     else renderAbout();
@@ -870,7 +995,7 @@
   function render() {
     document.documentElement.setAttribute('data-theme', S.theme);
     recompute();
-    renderMethodCards($('fam-sel').value);
+    renderMethodCards();
     syncSidebar();
     renderActiveTab();
     save();

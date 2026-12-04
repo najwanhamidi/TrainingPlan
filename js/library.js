@@ -89,6 +89,13 @@
     eim_short: { label: 'Easy intervals — short', family: 'Aerobic intervals', band: [1600, 3200, 5000], unit: 'm fast', why: 'Klaas Lok\'s method: many relaxed short reps with generous recovery, so the aerobic work is done with crisp mechanics instead of a tired shuffle.' },
     eim_long: { label: 'Easy intervals — long', family: 'Aerobic intervals', band: [3200, 7000, 11000], unit: 'm fast', why: 'Longer easy intervals: the same souplesse idea carried to 1000 m reps for aerobic volume.' },
     maf_aerobic: { label: 'MAF-capped aerobic run', family: 'Aerobic base', band: null, why: 'Everything strictly under an aerobic heart-rate ceiling, so the aerobic system is the only system loaded.' },
+    igloi_set: { label: 'Iglói-style sets', family: 'Aerobic intervals', band: [2400, 4200, 6400], unit: 'm fast', why: 'Many short reps grouped into sets with active recovery, run by feel rather than by a pace target. Iglói\u2019s claim was that grouping high volumes of short efforts into sets, with active recovery between them, builds aerobic capacity while keeping the mechanics crisp and the injury risk low.' },
+    hr_interval: { label: 'Heart-rate-controlled intervals', family: 'VO₂max', band: [9, 15, 24], unit: 'min work', why: 'The original interval method: the rep ends when heart rate reaches the target, and the recovery ends when it falls back to the floor. The session ends itself when recovery stops happening — which makes it the most honestly autoregulated workout there is.' },
+    buildup: { label: 'Build-up run', family: 'Aerobic power', band: [20, 35, 55], unit: 'min progressing', why: 'One unbroken run that starts easy and finishes near threshold. No recoveries, no stopping — the pace does the work, and the last ten minutes are run on legs that have already done forty.' },
+    b2b_long: { label: 'Back-to-back long run', family: 'Ultra durability', band: [70, 110, 170], unit: 'min total', why: 'The second of two long runs on consecutive days. Day one creates the fatigue; day two teaches you what your body does when the legs are no longer fresh — which is the whole question an ultra asks.' },
+    vert: { label: 'Vertical / climbing volume', family: 'Ultra durability', band: [18, 32, 55], unit: 'min climbing', why: 'Accumulated climbing, measured in time on the ascent rather than pace. For a mountain race the limiter is usually how much vertical the legs have seen, not how fast you can run on the flat.' },
+    downhill: { label: 'Downhill tolerance', family: 'Ultra durability', band: [5, 11, 20], unit: 'min descending', why: 'Controlled eccentric loading. Downhill running is where trail races are won and where quadriceps are destroyed; the only protection is having done some of it beforehand, in small doses.' },
+    special_endurance: { label: 'Special endurance', family: 'Middle distance', band: [600, 1200, 2000], unit: 'm fast', why: 'Reps at or faster than 800 m race pace with long recoveries. Trains the ability to keep producing speed while heavily acidotic — the specific demand of the last 200 m of a middle-distance race.' },
     race: { label: 'Race', family: 'Competition', band: null, why: 'The point of the whole thing.' },
     time_trial: { label: 'Time trial / tune-up', family: 'Competition', band: null, why: 'Calibrates your zones and rehearses race execution.' }
   };
@@ -280,6 +287,47 @@
   /* ---------- MAF / low-HR ---------- */
   add({ id: 'maf_run', stim: 'maf_aerobic', title: 'MAF-capped aerobic run', kind: 'cont', zone: 'easy', contWhole: true, mafCap: true, src: 'Maffetone method', why: 'Hard ceiling on heart rate, no exceptions, even on hills. Slow at first; the pace at that heart rate is the thing that improves.' });
   add({ id: 'maf_long', stim: 'maf_aerobic', title: 'Long MAF-capped run', kind: 'cont', zone: 'easy', contWhole: true, mafCap: true, src: 'Maffetone method', why: 'The long run under the aerobic ceiling. Expect to walk hills early on — that is the method working, not failing.' });
+
+
+  /* ---------- Iglói-style sets ---------- */
+  add({ id: 'igloi_classic', stim: 'igloi_set', title: 'Iglói classic: 8×200 / 4×400 / 10×150 / 4×400', kind: 'custom', build: 'igloiClassic', src: 'Mihály Iglói (Bob Schul, László Tábori)', why: 'The signature shape: a set of easy "fresh" reps, a set that builds fresh–good–good–hard, a clearing set of very short reps, then one more building set. Effort words, not paces.' });
+  add({ id: 'igloi_100s', stim: 'igloi_set', title: '3 sets of 10 × 100 m', kind: 'sets', zone: 'rep', sets: 3, setsMin: 2, setsMax: 4, reps: 10, repMin: 6, repMax: 14, repDist: 100, rec: 'must_jog', recDist: 100, setRec: 'jog_or_walk', setRecDur: 3, src: 'Iglói short-swing work', why: 'Short-swing reps: high cadence, short stride, relaxed. The volume is substantial, the effort per rep is not.' });
+  add({ id: 'igloi_200_sets', stim: 'igloi_set', title: '4 sets of 5 × 200 m, building within each set', kind: 'sets', zone: 'cv', sets: 4, setsMin: 3, setsMax: 5, reps: 5, repMin: 4, repMax: 7, repDist: 200, rec: 'must_jog', recDist: 100, setRec: 'jog_or_walk', setRecDur: 2.5, src: 'Iglói set structure', why: 'Build through each set — fresh, fresh, good, good, hard — then reset. The set break is what lets the quality hold for four rounds.' });
+  add({ id: 'igloi_300_mixed', stim: 'igloi_set', title: '3 sets of 6 × 300 m, long swing', kind: 'sets', zone: 'vo2', sets: 3, setsMin: 2, setsMax: 4, reps: 6, repMin: 4, repMax: 8, repDist: 300, rec: 'must_jog', recDist: 150, setRec: 'jog_or_walk', setRecDur: 3, src: 'Iglói long-swing work', why: 'Long-swing reps: longer stride, lower cadence, a gear up from the 100s. Same structure, different mechanical emphasis.' });
+
+  /* ---------- heart-rate-controlled intervals ---------- */
+  add({ id: 'gerschler_200', stim: 'hr_interval', title: 'Gerschler intervals: 20 × 200 m to a heart-rate ceiling', kind: 'custom', build: 'hrControlled', params: { reps: 20, repMin: 10, repMax: 30, dist: 200, zone: 'vo2' }, src: 'Woldemar Gerschler & Herbert Reindell', why: 'Run each rep hard enough to reach the ceiling, then jog until heart rate falls to the floor. When the recovery stops arriving inside 90 seconds, the session is over — however many reps you have done.' });
+  add({ id: 'gerschler_400', stim: 'hr_interval', title: 'Gerschler intervals: 12 × 400 m to a heart-rate ceiling', kind: 'custom', build: 'hrControlled', params: { reps: 12, repMin: 8, repMax: 20, dist: 400, zone: 'vo2' }, src: 'Gerschler–Reindell, 400 m variant', why: 'A longer rep reaches the ceiling more gradually and takes longer to clear, so the session self-limits sooner. Fewer reps, same rule.' });
+  add({ id: 'hr_floor_1min', stim: 'hr_interval', title: 'Autoregulated 1 min repeats to a heart-rate floor', kind: 'custom', build: 'hrControlled', params: { reps: 14, repMin: 8, repMax: 20, durMin: 1, zone: 'vo2' }, src: 'Time-based Gerschler variant', why: 'Time-based rather than distance-based, so it works on a trail, a treadmill or in the dark. The heart-rate floor still decides when to start the next one.' });
+
+  /* ---------- build-up runs ---------- */
+  add({ id: 'buildup_kenyan', stim: 'buildup', title: 'Kenyan progressive run', kind: 'custom', build: 'buildUp', params: { stages: ['easy', 'easy', 'steady', 'mp', 'subt_long'] }, src: 'Iten group practice', why: 'Start slower than feels necessary and lift every few kilometres until the last stretch sits just under threshold. One unbroken run; no stopping, no recoveries.' });
+  add({ id: 'buildup_3stage', stim: 'buildup', title: '3-stage build-up: easy → marathon pace → threshold', kind: 'custom', build: 'buildUp', params: { stages: ['easy', 'mp', 'subt_short'] }, src: 'Build-up run', why: 'Three clear gears rather than a continuous drift, which is far easier to execute honestly.' });
+  add({ id: 'buildup_long_fin', stim: 'buildup', title: 'Build-up with a hard final 10 min', kind: 'custom', build: 'buildUp', params: { stages: ['easy', 'easy', 'steady', 'mp', 'cv'] }, src: 'Ekiden-style build-up', why: 'The last stage goes above threshold. Short enough to survive, late enough to matter.' });
+  add({ id: 'buildup_2stage', stim: 'buildup', title: 'Half easy, half steady', kind: 'custom', build: 'buildUp', params: { stages: ['easy', 'steady'] }, src: 'Simple build-up', why: 'The gentlest version: one gear change, held to the end. A good way to add aerobic load without adding a workout.' });
+
+  /* ---------- back-to-back long runs ---------- */
+  add({ id: 'b2b_second_easy', stim: 'b2b_long', title: 'Second long run — all easy', kind: 'cont', zone: 'easy', contWhole: true, terrain: 'any', src: 'Ultra practice (Koop; standard trail methodology)', why: 'Run entirely by effort. The legs are already tired, so the pace will be slower than yesterday and that is the point, not a problem.' });
+  add({ id: 'b2b_second_fuelled', stim: 'b2b_long', title: 'Second long run — full race fuelling rehearsal', kind: 'cont', zone: 'easy', contWhole: true, terrain: 'any', src: 'Ultra practice', why: 'Carry and use exactly what you plan to use on race day, at the intervals you plan to use it. Gut tolerance is trainable and almost nobody trains it.' });
+  add({ id: 'b2b_second_terrain', stim: 'b2b_long', title: 'Second long run — on race-specific terrain', kind: 'cont', zone: 'easy', contWhole: true, terrain: 'hill', src: 'Ultra practice', why: 'Match the surface and the gradient of the race. Tired legs on the right terrain is a far more specific stimulus than fresh legs on the wrong one.' });
+  add({ id: 'b2b_second_steady_fin', stim: 'b2b_long', title: 'Second long run — steady final third', kind: 'prog', prog: [[0.68, 'easy'], [0.32, 'steady']], terrain: 'any', src: 'Ultra practice', why: 'A controlled lift at the end of the second day. Rehearses finding a gear late in a race when you are convinced you have none.' });
+
+  /* ---------- vertical ---------- */
+  add({ id: 'vert_blocks', stim: 'vert', title: '5 × 6 min climbing blocks', kind: 'reps', zone: 'steady', reps: 5, repMin: 3, repMax: 8, repDur: 6, repDurMin: 4, repDurMax: 12, rec: 'downhill_jog', recDur: 4, terrain: 'hill', src: 'Mountain / vertical training', why: 'Sustained climbing at a controlled effort. Go by breathing, not by pace — the gradient sets the speed.' });
+  add({ id: 'vert_long_climb', stim: 'vert', title: 'One long sustained climb', kind: 'cont', zone: 'steady', contDur: 30, contMin: 15, contMax: 60, terrain: 'hill', src: 'Mountain running', why: 'A single unbroken ascent. The most specific thing you can do for a race with one big climb in it.' });
+  add({ id: 'vert_hike_run', stim: 'vert', title: 'Climb with power-hiking intervals', kind: 'custom', build: 'hikeRun', terrain: 'hill', src: 'Ultra / mountain practice', why: 'Alternate running and fast power-hiking on the climb. In a long mountain race hiking is not a failure mode, it is a gear — and it needs practising.' });
+  add({ id: 'vert_stairs', stim: 'vert', title: '8 × 3 min on stairs or a steep ramp', kind: 'reps', zone: 'subt_med', reps: 8, repMin: 5, repMax: 12, repDur: 3, repDurMin: 2, repDurMax: 5, rec: 'must_walk', recDur: 3, terrain: 'hill', src: 'Vertical kilometre practice', why: 'Very steep, very slow, very specific. Walk every descent — stairs are the fastest way to wreck a knee if you run down them.' });
+
+  /* ---------- downhill ---------- */
+  add({ id: 'downhill_reps', stim: 'downhill', title: '8 × 90 s controlled downhill', kind: 'reps', zone: 'mp', reps: 8, repMin: 5, repMax: 12, repDur: 1.5, rec: 'jog_or_walk', recDur: 3, terrain: 'hill', src: 'Eccentric tolerance training', why: 'Quick feet, short strides, let the hill carry you — do not brake. Build this up slowly: downhill soreness peaks two days later and lasts a week.' });
+  add({ id: 'downhill_long', stim: 'downhill', title: 'Long descent, controlled', kind: 'cont', zone: 'mp', contDur: 12, contMin: 6, contMax: 25, terrain: 'hill', src: 'Downhill-specific training', why: 'One sustained descent at race effort. The single best predictor of how your quads will feel at 30 km of a mountain race.' });
+  add({ id: 'downhill_mixed', stim: 'downhill', title: 'Up steady, down controlled × 5', kind: 'custom', build: 'upDown', terrain: 'hill', src: 'Trail practice', why: 'Both directions in one session, which is what a trail race actually serves you.' });
+
+  /* ---------- special endurance (middle distance) ---------- */
+  add({ id: 'se_2x300_300', stim: 'special_endurance', title: '2 sets of (300 m + 300 m) at 800 m pace', kind: 'sets', zone: 'rep', sets: 2, setsMin: 2, setsMax: 4, reps: 2, repMin: 2, repMax: 3, repDist: 300, rec: 'walk_or_stand', recDur: 1, setRec: 'full_rest', setRecDur: 8, src: 'Middle-distance special endurance', why: 'Run these at 800 m race pace, roughly 3–4 s per 400 m faster than repetition pace. The short break inside the set is the hard part; the long break between sets is what keeps the speed honest.' });
+  add({ id: 'se_600s', stim: 'special_endurance', title: '4 × 600 m at 1500 m pace', kind: 'reps', zone: 'rep', reps: 4, repMin: 3, repMax: 6, repDist: 600, rec: 'full_rest', recDur: 6, src: 'Middle-distance speed endurance', why: 'Long enough to hurt, short enough to run fast. Take the full six minutes — cutting the rest turns this into a worse VO₂max session.' });
+  add({ id: 'se_broken_800', stim: 'special_endurance', title: 'Broken 800: 500 m + 300 m, 60 s between', kind: 'custom', build: 'brokenRace', src: 'Broken race simulation', why: 'Covers the race distance faster than you could race it, split once. The clearest rehearsal there is of what the last 300 m feels like.' });
+  add({ id: 'se_150_float', stim: 'special_endurance', title: '10 × 150 m fast with a 150 m float', kind: 'reps', zone: 'rep', reps: 10, repMin: 6, repMax: 14, repDist: 150, rec: 'must_float', recDist: 150, src: 'Float 150s', why: 'A floating recovery keeps you acidotic throughout, which is the specific demand of a 800 m. Brutal for ninety seconds, then over.' });
 
   /* ---------- rest / race ---------- */
   add({ id: 'rest_full', stim: 'rest', title: 'Rest day', kind: 'rest', src: 'Universal', why: 'A full day off. On a 6-day week this is where the training actually lands.' });
@@ -615,10 +663,13 @@
     return out;
   }
 
+  /* Buckets for training-intensity distribution. Strides sit with the easy
+   * running by convention: they are alactic, last seconds, and counting them
+   * as high intensity would make every easy run look like a hard day. */
   const BUCKET = {
-    recovery: 'easy', easy: 'easy', steady: 'mod', mp: 'mod',
-    subt_long: 'mod', subt_med: 'mod', subt_short: 'mod',
-    lt2: 'hard', cv: 'hard', vo2: 'hard', rep: 'hard', strides: 'hard'
+    recovery: 'easy', easy: 'easy', strides: 'easy',
+    steady: 'mod', mp: 'mod', subt_long: 'mod', subt_med: 'mod', subt_short: 'mod',
+    lt2: 'hard', cv: 'hard', vo2: 'hard', rep: 'hard'
   };
 
   /* ================================================================== *
@@ -637,7 +688,8 @@
 
     // A short slot cannot carry a full dose. Only the per-session quality
     // bands scale; totals, strides and race-pace volumes are absolute.
-    const scalable = st.unit === 'min quality' || st.unit === 'min work';
+    const scalable = st.unit === 'min quality' || st.unit === 'min work' ||
+      st.unit === 'min progressing' || st.unit === 'min climbing' || st.unit === 'min descending';
     const scale = scalable ? U.clamp((ctx.slotMin || 60) / 62, 0.65, 1.3) : 1;
     const lo = band[0] * scale, opt = band[1] * scale, hi = band[2] * scale;
 
@@ -688,6 +740,127 @@
    * 7. Custom builders
    * ================================================================== */
   const CUSTOM = {
+    igloiClassic(ctx, t, p, H) {
+      const S = [];
+      const rec = H.R('must_jog');
+      const setRec = H.R('jog_or_walk');
+      const groups = [
+        { n: 8, d: 200, z: 'subt_short', label: 'fresh' },
+        { n: 4, d: 400, z: 'cv', label: 'fresh, good, good, hard' },
+        { n: 10, d: 150, z: 'subt_med', label: 'fresh — clearing set' },
+        { n: 4, d: 400, z: 'cv', label: 'fresh, good, good, hard' }
+      ];
+      const cost = () => groups.reduce((a, g) => a + g.n * (H.minutesFor(ctx, g.z, g.d) + 0.8), 0) + (groups.length - 1) * 2.5;
+      /* Trim the sets, longest first, until the whole thing fits the slot. */
+      let guard = 0;
+      while (cost() > H.slot - 20 && guard++ < 40) {
+        const big = groups.slice().sort((a, b) => (b.n * H.minutesFor(ctx, b.z, b.d)) - (a.n * H.minutesFor(ctx, a.z, a.d)))[0];
+        if (big.n <= 3) break;
+        big.n -= 1;
+      }
+      let q = 0, qm = 0;
+      const work = cost();
+      S.push(H.seg(ctx, 'WU', 'Easy warm-up with drills', Math.max(12, (H.slot - work) * 0.6), 'easy', null, {}));
+      groups.forEach((g, gi) => {
+        S.push(H.seg(ctx, 'LBL', 'Set ' + (gi + 1) + ': ' + g.n + ' × ' + U.fmtRepDistance(g.d, ctx.unit) + ' — ' + g.label, 0, g.z, null, {}));
+        const m = H.minutesFor(ctx, g.z, g.d);
+        S.push(H.seg(ctx, 'WORK', g.n + ' × ' + U.fmtRepDistance(g.d, ctx.unit) + ' (' + g.label + ')', g.n * m, g.z, null, { quality: true, distM: g.d * g.n, note: gi === 2 ? 'Deliberately easier — this set exists to clear the previous one, not to add to it.' : 'Effort words, not paces: "fresh" is comfortable, "good" is controlled, "hard" is the only one that stings.' }));
+        S.push(H.seg(ctx, 'REC', 'Jog recoveries inside the set (' + g.n + ' × ~45 s)', g.n * 0.8, 'easy', rec, {}));
+        q += g.n * m; qm += g.n * g.d;
+        if (gi < groups.length - 1) S.push(H.seg(ctx, 'REC', 'Between sets — 2.5 min', 2.5, 'easy', setRec, {}));
+      });
+      S.push(H.seg(ctx, 'CD', 'Easy cool-down', Math.max(6, (H.slot - work) * 0.4), 'easy', null, {}));
+      return { segments: S, quality: q, qualityM: qm };
+    },
+    hrControlled(ctx, t, p, H) {
+      const q = t.params;
+      const S = [];
+      const reps = Math.round(p.reps != null ? p.reps : q.reps);
+      const zone = ctx.zones[q.zone] || ctx.zones.vo2;
+      const ceil = zone.hr ? (zone.hr.cap || zone.hr.max) : null;
+      const floorZ = ctx.zones.easy;
+      const floor = floorZ.hr ? Math.round((floorZ.hr.min + floorZ.hr.max) / 2) : null;
+      const repMin = q.durMin != null ? q.durMin : H.minutesFor(ctx, q.zone, q.dist);
+      const recMin = 1.3;
+      const work = reps * (repMin + recMin);
+      const rec = H.R('must_jog');
+      S.push(H.seg(ctx, 'WU', 'Easy warm-up — note what your heart rate settles at', Math.max(13, (H.slot - work) * 0.6), 'easy', null, {}));
+      S.push(H.seg(ctx, 'LBL', 'Rule: run each rep until heart rate reaches ' + (ceil ? '≈ ' + ceil + ' bpm' : 'the VO₂max ceiling') +
+        '; jog until it falls to ' + (floor ? '≈ ' + floor + ' bpm' : 'the easy band') +
+        '. When that recovery takes longer than 90 seconds, stop — the session is finished.', 0, q.zone, null, {}));
+      for (let i = 0; i < reps; i++) {
+        S.push(H.seg(ctx, 'WORK', 'Rep ' + (i + 1) + (q.dist ? ' — ' + U.fmtRepDistance(q.dist, ctx.unit) : ' — ' + fmtMin(repMin)), repMin, q.zone, null, { quality: true, distM: q.dist || null }));
+        S.push(H.seg(ctx, 'REC', 'Jog until heart rate reaches the floor (expect ~60–90 s)', recMin, 'easy', rec, {}));
+      }
+      S.push(H.seg(ctx, 'CD', 'Easy cool-down', Math.max(6, (H.slot - work) * 0.4), 'easy', null, {}));
+      return {
+        segments: S, quality: reps * repMin, qualityM: (q.dist || 0) * reps,
+        params: { reps: reps },
+        bounds: { reps: { min: q.repMin, max: q.repMax, step: 1, label: 'Maximum repetitions', unit: '×' } }
+      };
+    },
+    buildUp(ctx, t, p, H) {
+      const stages = t.params.stages;
+      const S = [];
+      const total = Math.max(20, H.slot - 14);
+      const per = total / stages.length;
+      S.push(H.seg(ctx, 'WU', 'Start very easy — slower than feels necessary', Math.min(8, H.slot * 0.12), 'easy', null, {}));
+      let q = 0;
+      stages.forEach((z, i) => {
+        const zl = ctx.zones[z] ? ctx.zones[z].label : z;
+        S.push(H.seg(ctx, i === 0 ? 'RUN' : 'WORK', 'Stage ' + (i + 1) + ' of ' + stages.length + ' — ' + zl, per, z, null, {
+          quality: z !== 'easy',
+          note: i === stages.length - 1 ? 'Final stage. No stopping between stages at any point in this run.' : null
+        }));
+        if (z !== 'easy') q += per;
+      });
+      S.push(H.seg(ctx, 'CD', 'Easy cool-down', Math.max(6, H.slot - total - 8), 'easy', null, {}));
+      return { segments: S, quality: q };
+    },
+    hikeRun(ctx, t, p, H) {
+      const S = [];
+      const reps = 6;
+      const work = reps * 5;
+      S.push(H.seg(ctx, 'WU', 'Easy approach to the climb', Math.max(10, (H.slot - work) * 0.55), 'easy', null, {}));
+      for (let i = 0; i < reps; i++) {
+        S.push(H.seg(ctx, 'WORK', 'Climb block ' + (i + 1) + ': 3 min running', 3, 'steady', null, { quality: true }));
+        S.push(H.seg(ctx, 'WORK', 'Then 2 min fast power-hiking, hands on thighs', 2, 'easy', null, { quality: true, note: 'Drive from the hip, keep the cadence high. This should raise your heart rate, not lower it.' }));
+      }
+      S.push(H.seg(ctx, 'CD', 'Controlled descent and easy finish', Math.max(8, (H.slot - work) * 0.45), 'easy', H.R('downhill_jog'), {}));
+      return { segments: S, quality: reps * 5 };
+    },
+    upDown(ctx, t, p, H) {
+      const S = [];
+      const reps = 5;
+      const work = reps * 5.5;
+      S.push(H.seg(ctx, 'WU', 'Easy warm-up', Math.max(10, (H.slot - work) * 0.55), 'easy', null, {}));
+      for (let i = 0; i < reps; i++) {
+        S.push(H.seg(ctx, 'WORK', 'Climb ' + (i + 1) + ' — 3 min steady up', 3, 'steady', null, { quality: true }));
+        S.push(H.seg(ctx, 'WORK', 'Descend ' + (i + 1) + ' — 2.5 min controlled down', 2.5, 'mp', null, { quality: true, note: 'Quick feet, short strides, no braking. Stop the session early if the quads start to feel shredded.' }));
+      }
+      S.push(H.seg(ctx, 'CD', 'Easy cool-down on the flat', Math.max(8, (H.slot - work) * 0.45), 'easy', null, {}));
+      /* The dose for this stimulus is descending minutes only — the climbs are
+       * a different stimulus and are not what this session is dosing. */
+      return { segments: S, quality: reps * 2.5 };
+    },
+    brokenRace(ctx, t, p, H) {
+      const S = [];
+      const rec = H.R('walk_or_stand');
+      const m500 = H.minutesFor(ctx, 'rep', 500);
+      const m300 = H.minutesFor(ctx, 'rep', 300);
+      const sets = 2;
+      const work = sets * (m500 + m300 + 1) + (sets - 1) * 10;
+      S.push(H.seg(ctx, 'WU', 'Thorough warm-up with drills and build-ups', Math.max(18, (H.slot - work) * 0.65), 'easy', null, {}));
+      for (let i = 0; i < sets; i++) {
+        S.push(H.seg(ctx, 'LBL', 'Broken 800 — set ' + (i + 1) + ' of ' + sets, 0, 'rep', null, {}));
+        S.push(H.seg(ctx, 'WORK', '500 m at goal 800 m pace', m500, 'rep', null, { quality: true, distM: 500 }));
+        S.push(H.seg(ctx, 'REC', '60 s standing or walking', 1, 'easy', rec, {}));
+        S.push(H.seg(ctx, 'WORK', '300 m faster than goal pace', m300, 'rep', null, { quality: true, distM: 300, note: 'This is the rep that matters. It should feel like the home straight.' }));
+        if (i < sets - 1) S.push(H.seg(ctx, 'REC', 'Full recovery — 10 min', 10, 'easy', H.R('full_rest'), {}));
+      }
+      S.push(H.seg(ctx, 'CD', 'Easy cool-down', Math.max(8, (H.slot - work) * 0.35), 'easy', null, {}));
+      return { segments: S, quality: sets * (m500 + m300), qualityM: sets * 800 };
+    },
     mpSandwich(ctx, t, p, H) {
       const S = [];
       const slot = H.slot;

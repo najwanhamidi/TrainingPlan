@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Evergreen Run Planner</title>
-<meta name="description" content="Non-periodised running training plans from 28 documented methods, with pace and heart-rate zones from seven race calculators and six heart-rate systems.">
+<meta name="description" content="Non-periodised running training plans from 36 documented methods, each labelled for the race distances it suits, with pace and heart-rate zones from seven race calculators and six heart-rate systems.">
 <meta name="theme-color" content="#1d5bd6">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
@@ -23,7 +23,7 @@
     </svg>
     <div>
       <h1>Evergreen Run Planner</h1>
-      <div class="sub" id="brand-sub">28 methods · no periodisation</div>
+      <div class="sub" id="brand-sub">36 methods · no periodisation</div>
     </div>
   </div>
   <div class="spacer"></div>
@@ -50,9 +50,15 @@
     <details class="sect" open>
       <summary>Method <span class="tagmini" id="sum-method"></span></summary>
       <div class="body">
-        <label class="fld"><span class="lbl">Filter by family</span>
-          <select id="fam-sel"></select>
-        </label>
+        <div class="row" style="margin-bottom:10px">
+          <label class="fld" style="margin:0"><span class="lbl">Race distance</span>
+            <select id="dist-sel"></select>
+          </label>
+          <label class="fld" style="margin:0"><span class="lbl">Family</span>
+            <select id="fam-sel"></select>
+          </label>
+        </div>
+        <div class="small muted" id="dist-filter-note" style="margin-bottom:8px"></div>
         <div class="mgrid" id="method-cards" style="grid-template-columns:1fr"></div>
         <div id="variant-box" class="hidden" style="margin-top:10px">
           <label class="fld"><span class="lbl">Variant</span><select id="variant-sel"></select></label>
@@ -156,6 +162,7 @@
         <button data-tab="plan" class="on">Plan</button>
         <button data-tab="zones">Zones</button>
         <button data-tab="methods">Methods</button>
+        <button data-tab="matrix">Which distance?</button>
         <button data-tab="workouts">Workouts</button>
         <button data-tab="analytics">Analytics</button>
         <button data-tab="about">About</button>
@@ -164,6 +171,7 @@
       <section id="tab-plan"></section>
       <section id="tab-zones" class="hidden"></section>
       <section id="tab-methods" class="hidden"></section>
+      <section id="tab-matrix" class="hidden"></section>
       <section id="tab-workouts" class="hidden"></section>
       <section id="tab-analytics" class="hidden"></section>
       <section id="tab-about" class="hidden"></section>

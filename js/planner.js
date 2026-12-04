@@ -37,9 +37,10 @@
   /* Place nQ quality days among the available weekdays so the gaps between
    * them are as even as possible, with a mild preference for starting early
    * in the week after the rest day. */
-  function placeQuality(restDay, longDay, nQ, preferredStart) {
+  function placeQuality(restDay, longDay, nQ, preferredStart, blocked) {
+    const block = blocked || [];
     const pool = [];
-    for (let d = 0; d < 7; d++) if (d !== restDay && d !== longDay) pool.push(d);
+    for (let d = 0; d < 7; d++) if (d !== restDay && d !== longDay && block.indexOf(d) < 0) pool.push(d);
     if (nQ <= 0) return [];
     if (nQ >= pool.length) return pool.slice(0, nQ);
 
@@ -73,7 +74,12 @@
   /* Stimuli that exist only as hill work. With hills excluded the planner
    * substitutes the nearest flat stimulus rather than silently serving a hill
    * session anyway. */
-  const HILL_ONLY_SUBSTITUTE = { hill_short: 'rep_speed', hill_long: 'vo2_long' };
+  const HILL_ONLY_SUBSTITUTE = {
+    hill_short: 'rep_speed',
+    hill_long: 'vo2_long',
+    vert: 'subt_med',
+    downhill: 'mp_tempo'
+  };
 
   function pickTemplate(stim, opts) {
     opts = opts || {};
@@ -137,7 +143,14 @@
       nQ = qList.length + midLong.length;
     }
 
-    const qDays = placeQuality(restDay, longDay, nQ, (restDay + 1) % 7);
+    /* A back-to-back week puts a second long run on the day before the long
+     * run, so that day is not available for quality either. */
+    let b2bDay = null;
+    if (pat.b2bLong) {
+      const cand = (longDay + 6) % 7;
+      if (cand !== restDay) b2bDay = cand;
+    }
+    const qDays = placeQuality(restDay, longDay, nQ, (restDay + 1) % 7, b2bDay == null ? [] : [b2bDay]);
     const days = [];
     let qPtr = 0;
     let mlPtr = 0;
@@ -152,10 +165,17 @@
         entry.role = 'rest';
         entry.sessions.push(makeSession(pickTemplate('rest', { rotate: state.includeStrength ? 2 : 0 }), args, { slotMin: 0 }));
       } else if (dow === longDay) {
-        entry.role = 'long';
-        const stim = pat.long || 'long_easy';
-        const t = pickTemplate(stim, { excludeHills, prefer: pat.longPrefer, rotate: weekIndex });
+        const pairing = b2bDay != null;
+        entry.role = pairing ? 'long (day 2 of 2)' : 'long';
+        const stim = pairing ? 'b2b_long' : (pat.long || 'long_easy');
+        const t = pickTemplate(stim, { excludeHills, prefer: pairing ? null : pat.longPrefer, rotate: weekIndex });
+        entry.sessions.push(makeSession(t, args, { slotMin: Math.round(state.longMin * (pairing ? 0.72 : 1) * dl.volume) }));
+        entry.b2bSecond = pairing;
+      } else if (dow === b2bDay) {
+        entry.role = 'long (day 1 of 2)';
+        const t = pickTemplate(pat.long || 'long_easy', { excludeHills, rotate: weekIndex });
         entry.sessions.push(makeSession(t, args, { slotMin: Math.round(state.longMin * dl.volume) }));
+        entry.b2bFirst = true;
       } else if (qDays.indexOf(dow) >= 0) {
         // medium-long quality days first, then the ordinary quality slots
         if (mlPtr < midLong.length) {
@@ -216,7 +236,7 @@
     }
     return {
       index: weekIndex, cycleIndex, label: pat.label, note: pat.note,
-      startISO, days, load, nearRace,
+      startISO, days, load, nearRace, b2bDay,
       qualityDays: nQ
     };
   }
@@ -485,12 +505,20 @@
     };
   }
 
+  function tidOf(perWeek) {
+    const a = { easy: 0, mod: 0, hard: 0 };
+    perWeek.forEach((w) => { a.easy += w.split.easy; a.mod += w.split.mod; a.hard += w.split.hard; });
+    const s = a.easy + a.mod + a.hard || 1;
+    return { easy: a.easy / s * 100, mod: a.mod / s * 100, hard: a.hard / s * 100 };
+  }
+
   function notices(perWeek, state, zones, method, shape) {
     const out = [];
     if (!zones.raceOk && state.paceSource !== 'manual') {
       out.push({ level: 'warn', text: 'No recent race entered, so the pace models have nothing to work from. Enter a race result, or switch the pace source to manual.' });
     }
-    if (shape !== method.tid && !(shape === 'pyramidal' && method.tid === 'threshold')) {
+    const lowHrOk = method.tid === 'lowhr' && tidOf(perWeek).easy > 92;
+    if (shape !== method.tid && !lowHrOk && !(shape === 'pyramidal' && method.tid === 'threshold')) {
       out.push({ level: 'info', text: 'This method is described as ' + (Meth.TID[method.tid] || {}).label + ', but with your session lengths the plan comes out ' + (Meth.TID[shape] || {}).label.toLowerCase() + '. That is usually the weekday slot length — lengthen the easy runs to push it back towards the intended shape.' });
     }
     const avg = perWeek.reduce((a, w) => a + w.km, 0) / perWeek.length;
@@ -498,8 +526,23 @@
     if (state.weekdayMin < 40) out.push({ level: 'info', text: 'Weekday slots of ' + state.weekdayMin + ' min leave little room for a warm-up, the quality and a cool-down. Quality doses have been scaled down to fit.' });
     const hardPct = perWeek.reduce((a, w) => a + w.pct.hard, 0) / perWeek.length;
     if (hardPct > 14) out.push({ level: 'warn', text: Math.round(hardPct) + '% of weekly minutes sit above threshold. Above roughly 12–15% most runners stop recovering between sessions.' });
+    const terrainLed = { mountain_vert: 1, cross_country: 1, lydiard_evergreen: 1, koop_ultra: 1 };
+    if (state.excludeHills && terrainLed[method.id]) {
+      out.push({ level: 'warn', text: method.short + ' is a terrain-led method, and you have hill work excluded. The climbing and descending sessions have been replaced by flat equivalents, which trains something, but not what this method is for.' });
+    }
     if (state.weather && state.weather !== 'ideal') {
       out.push({ level: 'info', text: 'Paces have been eased for ' + (zones.weather.label || '').toLowerCase() + '. ' + zones.weather.note });
+    }
+    if (state.mode === 'race' && state.raceId) {
+      const dk = Meth.RACE_TO_DIST[state.raceId];
+      const fit = Meth.suitability(method, dk);
+      const dl = (Meth.DISTANCES.find((d) => d.k === dk) || {}).label;
+      if (dk && fit === 0) {
+        const better = Meth.METHODS.filter((m) => Meth.suitability(m, dk) === 3).slice(0, 3).map((m) => m.short);
+        out.push({ level: 'warn', text: method.short + ' is not a ' + dl + ' method — it trains the right systems but not the right specificity. Built for that distance: ' + better.join(', ') + '.' });
+      } else if (dk && fit === 1) {
+        out.push({ level: 'info', text: method.short + ' is usable for ' + dl + ' but is not built for it. Check the Methods tab for what it is aimed at before committing a whole block.' });
+      }
     }
     if (state.mode === 'race' && state.raceDate) {
       const span = U.diffDays(U.weekStart(state.startDate || U.todayISO()), state.raceDate);

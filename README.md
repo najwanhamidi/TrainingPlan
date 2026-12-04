@@ -4,8 +4,9 @@ A training-plan generator for runners who **don't periodise** — who train week
 
 **Live:** https://najwanhamidi.github.io/TrainingPlan/
 
-- 28 documented training methods, each as a rolling microcycle rather than a block
-- 112 interchangeable workouts across 26 stimuli
+- 36 documented training methods, each as a rolling microcycle rather than a block
+- **Every method labelled for the race distances it is built for** — 800 m through ultra and trail
+- 138 interchangeable workouts across 33 stimuli
 - Pace zones from **7 race calculators**, heart-rate zones from **6 published systems** — pick any one, the average, a curated suggestion, or enter your own
 - Every workout offers alternatives that carry **the same stimulus**, so a swap changes how it feels, never what it trains
 - Every recovery states whether to **jog, float, walk or stand** — and why
@@ -19,7 +20,7 @@ A training-plan generator for runners who **don't periodise** — who train week
 
 1. Open the live site, or any local static server (`python3 -m http.server 8000`).
 2. Enter a recent race result and your LTHR in the sidebar.
-3. Pick a method. The plan appears immediately.
+3. Pick the distance you want to race in the sidebar, then a method. The plan appears immediately.
 4. Click any session to see its full structure, swap it, or change the reps.
 
 Everything is stored in your browser. Nothing is sent anywhere.
@@ -57,11 +58,36 @@ Recovery · Easy/aerobic · Steady/LT1 · Marathon pace · Sub-T long reps · Su
 
 Heat and humidity ease the **paces** and leave the **heart-rate caps** alone, which is the right way round: in the tropics the HR cap is the real target and the watch pace is the casualty.
 
+
+---
+
+## Which method for which distance
+
+Every method is rated against eight race distances:
+
+| Rating | Meaning |
+|---|---|
+| **3** | Built for it |
+| **2** | Works well |
+| **1** | Usable with adjustment |
+| blank | Not what it is for — it may build useful fitness, but it will not make you specifically good at that distance |
+
+Distances covered: **800 m · 1500 m/mile · 5 km · 10 km · half marathon · marathon · 50 km and beyond · trail & cross-country**.
+
+The **Which distance?** tab shows the full matrix and a shortlist per distance. The sidebar has a race-distance filter that narrows the method list to what actually fits. In race-target mode the app warns you if the method you have chosen is not aimed at the race you have entered — for example, picking Billat 30/30 for a marathon.
+
+Each method also carries a written note explaining *why* it sits where it does. A few examples:
+
+- **Hansons Cumulative Fatigue** — marathon 3, half 3, 10 km 1, 800 m blank. A marathon method first; short-distance racers find the long run too slow and the speed work too sparse.
+- **Billat vVO₂max 30/30** — 1500 m 3, 5 km 3, 10 km 2, half 1. vVO₂max is closest to 3–5 km race speed.
+- **Maffetone MAF** — ultra 3, marathon 2, 10 km 1. Low-intensity by design: genuinely useful for ultras and rebuilding, actively unhelpful for racing short.
+- **Durability-First** — half 3, marathon 3, ultra 3, 10 km 1. Aimed at the back half of long races; of little use under about an hour.
+
 ---
 
 ## The methods
 
-28 methods across 13 families. Each one carries its summary, what it is best for, why it works, the research behind it, any caution, and its full rolling cycle laid out week by week.
+36 methods across 16 families. Each one carries its summary, the race distances it suits, what it is best for, why it works, the research behind it, any caution, and its full rolling cycle laid out week by week.
 
 **Sub-threshold** — NSA+ Evergreen (4-week rolling loop), Pure Norwegian Singles, Norwegian Double Threshold, Lactate-Guided Threshold Intervals (LGTIT), Tjelta Sub-Threshold with Uphill Work, Minimalist Sub-T + Strides
 
@@ -76,6 +102,12 @@ Heat and humidity ease the **paces** and leave the **heart-rate caps** alone, wh
 **Race-specific** — Canova Percentage-Based Specific Work, Magness Lactate-Shuttle Over/Unders
 
 **Aerobic** — Lydiard Aerobic Model (evergreen form), Klaas Lok Easy Interval Method, Maffetone MAF Base, Fartlek System
+
+**Middle distance** — Horwill Five-Pace / Multi-Tier, Iglói Short-Interval Sets, Gerschler–Reindell Heart-Rate Intervals, Middle-Distance Special Endurance
+
+**Group traditions** — Iten Group Week (Kenyan model), High-Volume Aerobic (ekiden model)
+
+**Ultra & mountain** — Ultra-Endurance Back-to-Back, Mountain & Vertical Specific
 
 **Other** — Hudson Adaptive Running, Durability-First Model, Threshold + Concurrent Strength, Cross-Country / Hill-Strength
 
@@ -109,6 +141,8 @@ Every recovery between reps states which modality applies and why:
 | **Any** | Jog, walk or stand | Sub-T targets a concentration, not oxygen kinetics — the form of recovery barely matters |
 | **Jog back down** | Easy descent | The descent *is* the recovery; hard downhills are where the damage comes from |
 | **Full recovery** | Stand, walk, stretch | Alactic work needs near-complete recovery or it becomes an anaerobic session |
+
+Some sessions regulate themselves rather than following a fixed count. The Gerschler–Reindell intervals end the rep when heart rate reaches a ceiling, end the recovery when it falls to a floor, and end the *session* when that recovery stops arriving inside ninety seconds — so the dose is set by the day, not by the plan.
 
 ---
 
@@ -167,7 +201,7 @@ Open the live site and use *Add to Home Screen*. It installs as a PWA and works 
 node tests/run.js
 ```
 
-52 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, taper behaviour, hill exclusion, overrides and all four export formats. CI runs them on every push before deploying.
+64 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, overrides and all four export formats. CI runs them on every push before deploying.
 
 ---
 
@@ -186,6 +220,10 @@ node tests/run.js
 - Rosenblat MA, Watt JA, Arnold JI, et al. *Which training intensity distribution intervention will produce the greatest improvements in maximal oxygen uptake and time-trial performance in endurance athletes? A systematic review and network meta-analysis of individual participant data.* Sports Medicine (2025)
 - Seiler S, et al. *Adaptations to aerobic interval training: interactive effects of exercise intensity and total work duration.* Scand J Med Sci Sports (2013)
 - Rønnestad BR, et al., on short versus long intervals and time near VO₂max
+- Horwill F. *Five Pace Training Theory* / multi-tier system, British Milers' Club; and Long M, on its legacy and the four-second rule
+- Iglói M., via Magness S. (*Science of Running*) and contemporary accounts of Bob Schul's and László Tábori's training
+- Gerschler W. & Reindell H., the original interval method and its cardiac rationale
+- Koop J. *Training Essentials for Ultrarunning*, on back-to-back long runs as block training
 - Wang Z, Wang YT, Gao W, Zhong Y. *Effects of tapering on performance in endurance athletes: a systematic review and meta-analysis.* PLoS One (2023)
 - Spilsbury KL, et al. *Tapering strategies in elite British endurance runners.* Eur J Sport Sci (2015)
 - Llanos-Lagos C, et al. *The effect of strength training methods on middle- and long-distance runners' athletic performance.* Sports Medicine (2024)

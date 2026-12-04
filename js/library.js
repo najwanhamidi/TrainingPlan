@@ -51,6 +51,21 @@
       paceMult: 1.36, allow: 'Easy jog down the hill — control the descent, land softly.',
       why: 'The descent is the recovery. Keep it gentle: hard downhill running is where the eccentric damage comes from, not the climb.'
     },
+    walk_down: {
+      code: 'walk_down', label: 'Walk back down, full recovery', icon: '🚶‍♂️⬇️',
+      paceMult: 2.0, allow: 'Walk down to the start. Take the rest of the time standing or walking. Do not jog down.',
+      why: 'Short maximal hill sprints are chosen precisely because they give high force with almost no eccentric landing load — jogging back down puts that load straight back in. Walk, and start the next one only when you feel fully ready.'
+    },
+    uphill_return: {
+      code: 'uphill_return', label: 'Walk or jog back up', icon: '⬆️',
+      paceMult: 1.9, allow: 'Return to the top however you like, but keep it easy — walking is fine and often better.',
+      why: 'The descent was the work; the climb is the recovery. Pushing the way back up turns a downhill-tolerance session into a hill workout and you get neither stimulus properly.'
+    },
+    jog_walk_jog: {
+      code: 'jog_walk_jog', label: 'Jog–walk–jog, equal distance to the rep', icon: '🔁',
+      paceMult: 1.55, allow: 'Slow running for the same distance you just ran, with about ten seconds of walking at each end.',
+      why: 'Klaas Lok\u2019s structure: an equal-distance recovery is what keeps the reps genuinely easy, and the short walk either side drops the intensity further. The work-to-recovery ratio ends up roughly 1:2 in time.'
+    },
     full_rest: {
       code: 'full_rest', label: 'Full recovery', icon: '⏸️',
       paceMult: 2.2, allow: 'Stand, walk, stretch. Take the full time.',
@@ -145,9 +160,9 @@
 
   /* ---------- easy / recovery ---------- */
   add({ id: 'easy_plain', stim: 'easy', title: 'Easy aerobic run', kind: 'cont', zone: 'easy', contWhole: true, terrain: 'any', src: 'Universal', why: 'Steady easy running. The most under-rated session in any plan.' });
-  add({ id: 'easy_strides', stim: 'easy_strides', title: 'Easy run + strides', kind: 'strides', zone: 'easy', strides: 6, stridesMin: 4, stridesMax: 12, strideSec: 20, rec: 'walk_or_stand', recDur: 1, terrain: 'any', src: 'Universal', why: 'Six relaxed 20 s accelerations at the end of an easy run keep the fast fibres and the mechanics switched on.' });
-  add({ id: 'easy_strides_30', stim: 'easy_strides', title: 'Easy run + 30 s strides', kind: 'strides', zone: 'easy', strides: 5, stridesMin: 4, stridesMax: 10, strideSec: 30, rec: 'walk_or_stand', recDur: 1.5, terrain: 'any', src: 'Universal', why: 'Slightly longer strides: a touch more speed-endurance flavour, still fully alactic if the walk-back is complete.' });
-  add({ id: 'easy_strides_hill', stim: 'easy_strides', title: 'Easy run + short hill sprints', kind: 'strides', zone: 'easy', strides: 8, stridesMin: 6, stridesMax: 12, strideSec: 10, rec: 'downhill_jog', recDur: 1.5, terrain: 'hill', src: 'Hudson / Magness', why: 'Ten-second hill sprints give the force of a weights session with none of the eccentric landing load.' });
+  add({ id: 'easy_strides', stim: 'easy_strides', title: 'Easy run + strides', kind: 'strides', zone: 'easy', strides: 6, stridesMin: 4, stridesMax: 12, strideSec: 20, rec: 'jog_or_walk', recDur: 1, terrain: 'any', src: 'Universal', why: 'Six relaxed 20 s accelerations at the end of an easy run keep the fast fibres and the mechanics switched on.' });
+  add({ id: 'easy_strides_30', stim: 'easy_strides', title: 'Easy run + 30 s strides', kind: 'strides', zone: 'easy', strides: 5, stridesMin: 4, stridesMax: 10, strideSec: 30, rec: 'jog_or_walk', recDur: 1.5, terrain: 'any', src: 'Universal', why: 'Slightly longer strides: a touch more speed-endurance flavour, still fully alactic if the walk-back is complete.' });
+  add({ id: 'easy_strides_hill', stim: 'easy_strides', title: 'Easy run + short hill sprints', kind: 'strides', zone: 'easy', strides: 8, stridesMin: 6, stridesMax: 12, strideSec: 10, rec: 'walk_down', recDur: 1.5, terrain: 'hill', src: 'Hudson / Magness', why: 'Ten-second hill sprints give the force of a weights session with none of the eccentric landing load.' });
   add({ id: 'easy_strides_diag', stim: 'easy_strides', title: 'Easy run + diagonals on grass', kind: 'strides', zone: 'easy', strides: 6, stridesMin: 4, stridesMax: 10, strideSec: 18, rec: 'jog_or_walk', recDur: 1, terrain: 'any', src: 'European club tradition', why: 'Same stimulus as strides, done on grass across a field — softer surface, no pace pressure.' });
   add({ id: 'recovery_run', stim: 'recovery_run', title: 'Recovery jog', kind: 'cont', zone: 'recovery', contWhole: true, terrain: 'any', src: 'Universal', why: 'Deliberately slow. If it feels like training, it is too fast.' });
 
@@ -237,7 +252,7 @@
 
   /* ---------- VO2max short ---------- */
   add({ id: 'vo2_3015', stim: 'vo2_short', title: '3 sets of 13 × (30 s on / 15 s off)', kind: 'custom', build: 'microIntervals', params: { sets: 3, setsMin: 2, setsMax: 4, reps: 13, repMin: 8, repMax: 16, onSec: 30, offSec: 15, zone: 'vo2', rec: 'must_jog', setRecDur: 3 }, src: 'Rønnestad et al. 30/15 micro-intervals', why: 'Short bursts with incomplete recovery keep oxygen uptake near maximal for far longer than the discomfort suggests.' });
-  add({ id: 'vo2_3030', stim: 'vo2_short', title: '2 sets of 12 × (30 s on / 30 s off)', kind: 'custom', build: 'microIntervals', params: { sets: 2, setsMin: 2, setsMax: 3, reps: 12, repMin: 8, repMax: 20, onSec: 30, offSec: 30, zone: 'vo2', rec: 'must_jog', setRecDur: 3 }, src: 'Billat 30/30 at vVO₂max', why: 'Billat\'s protocol: 30 s at the speed that elicits VO₂max, 30 s at half that speed. Accumulates a large time-at-VO₂max for the effort.' });
+  add({ id: 'vo2_3030', stim: 'vo2_short', title: '2 sets of 12 × (30 s on / 30 s off)', kind: 'custom', build: 'microIntervals', params: { sets: 2, setsMin: 2, setsMax: 3, reps: 12, repMin: 8, repMax: 20, onSec: 30, offSec: 30, zone: 'vo2', rec: 'must_jog', setRecDur: 3 }, src: 'Billat 30/30 at vVO₂max', why: 'Billat\'s protocol prescribes both halves: 30 s at the speed that elicits VO₂max, then 30 s at half that speed — a defined jog, not a free choice. Accumulates a large time at VO₂max for the effort.' });
   add({ id: 'vo2_4015', stim: 'vo2_short', title: '3 sets of 10 × (40 s on / 20 s off)', kind: 'custom', build: 'microIntervals', params: { sets: 3, setsMin: 2, setsMax: 4, reps: 10, repMin: 6, repMax: 14, onSec: 40, offSec: 20, zone: 'vo2', rec: 'must_jog', setRecDur: 3 }, src: 'Micro-interval variant', why: 'A slightly longer "on" raises the oxygen cost per rep while keeping the total manageable.' });
   add({ id: 'vo2_1min', stim: 'vo2_short', title: '10 × 1 min at VO₂max', kind: 'reps', zone: 'vo2', reps: 10, repMin: 6, repMax: 14, repDur: 1, repDurMin: 1, repDurMax: 2, rec: 'must_jog', recDur: 1, src: 'Classic 1-minute repeats', why: 'Simple and self-limiting — if you cannot hold the pace by rep eight, the first ones were too fast.' });
   add({ id: 'vo2_hill_30', stim: 'vo2_short', title: '12 × 1 min uphill at VO₂max effort', kind: 'reps', zone: 'vo2', reps: 12, repMin: 8, repMax: 16, repDur: 1, repDurMin: 0.5, repDurMax: 2, rec: 'downhill_jog', recDur: 1.5, terrain: 'hill', src: 'Uphill VO₂max', why: 'Uphill reaches VO₂max at a lower speed, so you get the cardiac stimulus with much less impact.' });
@@ -260,9 +275,9 @@
   add({ id: 'rep_grass_200', stim: 'rep_speed', title: '14 × 200 m on grass', kind: 'reps', zone: 'rep', reps: 14, repMin: 8, repMax: 20, repDist: 200, rec: 'jog_or_walk', recDur: 1.5, src: 'Grass reps', why: 'Same speed stimulus on a forgiving surface, which is how to run reps often without paying for it.' });
 
   /* ---------- hills ---------- */
-  add({ id: 'hill_sprints_10', stim: 'hill_short', title: '10 × 10 s maximal hill sprints', kind: 'reps', zone: 'strides', reps: 10, repMin: 6, repMax: 16, repDur: 0.167, rec: 'full_rest', recDur: 2, terrain: 'hill', src: 'Hudson / Magness', why: 'Near-maximal force production with almost no eccentric loading. Treat it as strength work, not running.' });
-  add({ id: 'hill_sprints_8s', stim: 'hill_short', title: '8 × 8 s hill sprints from a standstill', kind: 'reps', zone: 'strides', reps: 8, repMin: 6, repMax: 12, repDur: 0.133, rec: 'full_rest', recDur: 2.5, terrain: 'hill', src: 'Sprint-start variant', why: 'Starting from still maximises force at low speed — the closest running gets to a heavy lift.' });
-  add({ id: 'hill_15s_steep', stim: 'hill_short', title: '12 × 15 s on a steep hill', kind: 'reps', zone: 'strides', reps: 12, repMin: 8, repMax: 16, repDur: 0.25, rec: 'full_rest', recDur: 2, terrain: 'hill', src: 'Steep-hill power', why: 'A steeper gradient shifts the work towards the glutes and hip extensors.' });
+  add({ id: 'hill_sprints_10', stim: 'hill_short', title: '10 × 10 s maximal hill sprints', kind: 'reps', zone: 'strides', reps: 10, repMin: 6, repMax: 16, repDur: 0.167, rec: 'walk_down', recDur: 2, terrain: 'hill', src: 'Hudson / Magness', why: 'Near-maximal force production with almost no eccentric loading. Treat it as strength work, not running.' });
+  add({ id: 'hill_sprints_8s', stim: 'hill_short', title: '8 × 8 s hill sprints from a standstill', kind: 'reps', zone: 'strides', reps: 8, repMin: 6, repMax: 12, repDur: 0.133, rec: 'walk_down', recDur: 2.5, terrain: 'hill', src: 'Sprint-start variant', why: 'Starting from still maximises force at low speed — the closest running gets to a heavy lift.' });
+  add({ id: 'hill_15s_steep', stim: 'hill_short', title: '12 × 15 s on a steep hill', kind: 'reps', zone: 'strides', reps: 12, repMin: 8, repMax: 16, repDur: 0.25, rec: 'walk_down', recDur: 2, terrain: 'hill', src: 'Steep-hill power', why: 'A steeper gradient shifts the work towards the glutes and hip extensors.' });
   add({ id: 'hill_reps_60', stim: 'hill_long', title: '10 × 60 s hill reps', kind: 'reps', zone: 'vo2', reps: 10, repMin: 6, repMax: 14, repDur: 1, rec: 'downhill_jog', recDur: 2, terrain: 'hill', src: 'Lydiard hill resistance', why: 'A minute of climbing repeated: strength-endurance plus a strong aerobic stimulus in one session.' });
   add({ id: 'hill_reps_90', stim: 'hill_long', title: '8 × 90 s hill reps', kind: 'reps', zone: 'cv', reps: 8, repMin: 5, repMax: 12, repDur: 1.5, rec: 'downhill_jog', recDur: 2.5, terrain: 'hill', src: 'Hill resistance phase', why: 'Longer climbs shift the emphasis from power towards sustained strength-endurance.' });
   add({ id: 'hill_circuit', stim: 'hill_long', title: 'Lydiard hill circuit (bounding, springing, striding)', kind: 'custom', build: 'hillCircuit', terrain: 'hill', src: 'Lydiard hill circuit', why: 'Bound uphill, stride the flat, run down relaxed, repeat. Builds elastic strength the way Lydiard intended.' });
@@ -277,11 +292,11 @@
   add({ id: 'fart_90_90', stim: 'fartlek', title: '12 × 90 s on / 90 s off', kind: 'reps', zone: 'cv', reps: 12, repMin: 8, repMax: 16, repDur: 1.5, repDurMin: 1, repDurMax: 2, rec: 'must_jog', recDur: 1.5, src: 'Even fartlek', why: 'Simplest structure there is, and the equal recovery means you can run every rep at the same pace.' });
 
   /* ---------- easy interval method ---------- */
-  add({ id: 'eim_200s', stim: 'eim_short', title: '20 × 200 m easy intervals', kind: 'reps', zone: 'cv', reps: 20, repMin: 12, repMax: 30, repDist: 200, rec: 'must_walk', recDur: 1, src: 'Klaas Lok — Easy Interval Method', why: 'Relaxed, quick 200s with a walk between. The speed is high, the effort is not; mechanics stay crisp throughout.' });
-  add({ id: 'eim_400s', stim: 'eim_short', title: '12 × 400 m easy intervals', kind: 'reps', zone: 'subt_short', reps: 12, repMin: 8, repMax: 18, repDist: 400, rec: 'jog_or_walk', recDur: 1.25, src: 'Klaas Lok — Easy Interval Method', why: 'The core EIM session: 400s at a pace that feels almost lazy, repeated often enough to be a real aerobic workout.' });
-  add({ id: 'eim_300s', stim: 'eim_short', title: '16 × 300 m easy intervals', kind: 'reps', zone: 'subt_short', reps: 16, repMin: 10, repMax: 22, repDist: 300, rec: 'jog_or_walk', recDur: 1, src: 'EIM variant', why: 'Between the 200 and the 400: enough rhythm to settle, short enough to stay relaxed.' });
-  add({ id: 'eim_1000s', stim: 'eim_long', title: '8 × 1000 m easy intervals', kind: 'reps', zone: 'subt_long', reps: 8, repMin: 5, repMax: 12, repDist: 1000, rec: 'jog_or_walk', recDur: 1.5, src: 'Klaas Lok — Easy Interval Method', why: 'Long easy intervals do the work of a steady run while keeping stride quality that a steady run erodes.' });
-  add({ id: 'eim_600s', stim: 'eim_long', title: '10 × 600 m easy intervals', kind: 'reps', zone: 'subt_med', reps: 10, repMin: 6, repMax: 14, repDist: 600, rec: 'jog_or_walk', recDur: 1.25, src: 'EIM variant', why: 'A middle distance for EIM: aerobic volume with the rhythm of track running.' });
+  add({ id: 'eim_200s', stim: 'eim_short', title: '12 × 200 m with 200 m recovery', kind: 'reps', zone: 'vo2', reps: 12, repMin: 8, repMax: 20, repDist: 200, rec: 'jog_walk_jog', recDist: 200, src: 'Klaas Lok — Easy Interval Method', why: 'Lok\u2019s staple: 200s at roughly 3 km race pace with an equal 200 m of slow running between. Ten seconds of walking at each end of every rep keeps the whole thing genuinely easy despite the speed.' });
+  add({ id: 'eim_400s', stim: 'eim_short', title: '10 × 400 m with 400 m recovery', kind: 'reps', zone: 'cv', reps: 10, repMin: 6, repMax: 14, repDist: 400, rec: 'jog_walk_jog', recDist: 400, src: 'Klaas Lok — Easy Interval Method', why: 'The core EIM session: 400s between 5 km and 10 km race pace, with an equal 400 m of slow running. The recovery is what makes a fast pace feel unremarkable.' });
+  add({ id: 'eim_300s', stim: 'eim_short', title: '12 × 300 m with 300 m recovery', kind: 'reps', zone: 'cv', reps: 12, repMin: 8, repMax: 18, repDist: 300, rec: 'jog_walk_jog', recDist: 300, src: 'EIM variant', why: 'Between the 200 and the 400: enough rhythm to settle into, short enough to stay relaxed all the way through.' });
+  add({ id: 'eim_1000s', stim: 'eim_long', title: '8 × 1000 m at half-marathon pace', kind: 'reps', zone: 'subt_short', reps: 8, repMin: 5, repMax: 12, repDist: 1000, rec: 'jog_or_walk', recDur: 2, src: 'Klaas Lok — Easy Interval Method', why: 'The long EIM session: kilometres at about half-marathon pace. At this rep length the equal-distance rule is dropped — two minutes of easy running is enough, because the pace is already sub-threshold.' });
+  add({ id: 'eim_600s', stim: 'eim_long', title: '10 × 600 m with 90 s recovery', kind: 'reps', zone: 'subt_short', reps: 10, repMin: 6, repMax: 14, repDist: 600, rec: 'jog_or_walk', recDur: 1.5, src: 'EIM variant', why: 'A middle distance for EIM: aerobic volume with the rhythm of track running and recoveries short enough to keep heart rate up.' });
   add({ id: 'eim_mixed', stim: 'eim_long', title: 'EIM ladder 1000-600-400-600-1000-1000 m', kind: 'custom', build: 'eimLadder', src: 'EIM variant', why: 'Varying the rep length keeps the session interesting without ever changing the effort.' });
 
   /* ---------- MAF / low-HR ---------- */
@@ -319,7 +334,7 @@
   add({ id: 'vert_stairs', stim: 'vert', title: '8 × 3 min on stairs or a steep ramp', kind: 'reps', zone: 'subt_med', reps: 8, repMin: 5, repMax: 12, repDur: 3, repDurMin: 2, repDurMax: 5, rec: 'must_walk', recDur: 3, terrain: 'hill', src: 'Vertical kilometre practice', why: 'Very steep, very slow, very specific. Walk every descent — stairs are the fastest way to wreck a knee if you run down them.' });
 
   /* ---------- downhill ---------- */
-  add({ id: 'downhill_reps', stim: 'downhill', title: '8 × 90 s controlled downhill', kind: 'reps', zone: 'mp', reps: 8, repMin: 5, repMax: 12, repDur: 1.5, rec: 'jog_or_walk', recDur: 3, terrain: 'hill', src: 'Eccentric tolerance training', why: 'Quick feet, short strides, let the hill carry you — do not brake. Build this up slowly: downhill soreness peaks two days later and lasts a week.' });
+  add({ id: 'downhill_reps', stim: 'downhill', title: '8 × 90 s controlled downhill', kind: 'reps', zone: 'mp', reps: 8, repMin: 5, repMax: 12, repDur: 1.5, rec: 'uphill_return', recDur: 3, terrain: 'hill', src: 'Eccentric tolerance training', why: 'Quick feet, short strides, let the hill carry you — do not brake. Build this up slowly: downhill soreness peaks two days later and lasts a week.' });
   add({ id: 'downhill_long', stim: 'downhill', title: 'Long descent, controlled', kind: 'cont', zone: 'mp', contDur: 12, contMin: 6, contMax: 25, terrain: 'hill', src: 'Downhill-specific training', why: 'One sustained descent at race effort. The single best predictor of how your quads will feel at 30 km of a mountain race.' });
   add({ id: 'downhill_mixed', stim: 'downhill', title: 'Up steady, down controlled × 5', kind: 'custom', build: 'upDown', terrain: 'hill', src: 'Trail practice', why: 'Both directions in one session, which is what a trail race actually serves you.' });
 
@@ -918,7 +933,7 @@
     },
     cvTempo200(ctx, t, p, H) {
       const S = [];
-      const rec = H.R('walk_or_stand');
+      const rec = H.R('must_jog');
       const tempo = 20;
       const n = 6;
       const repMin = H.minutesFor(ctx, 'rep', 200);
@@ -1070,17 +1085,23 @@
     },
     eimLadder(ctx, t, p, H) {
       const S = [];
-      const rec = H.R('jog_or_walk');
       const dists = [1000, 600, 400, 600, 1000, 1000];
       let q = 0, qm = 0;
-      const work = dists.reduce((a, d) => a + H.minutesFor(ctx, 'subt_long', d), 0) + dists.length * 1.3;
+      const recFor = (d) => (d <= 400
+        ? { mode: H.R('jog_walk_jog'), min: H.minutesFor(ctx, 'easy', d) * 1.55, label: 'Recovery — ' + U.fmtRepDistance(d, ctx.unit) + ' jog-walk-jog' }
+        : { mode: H.R('jog_or_walk'), min: 1.6, label: 'Recovery — 95 s easy' });
+      const work = dists.reduce((a, d, i) =>
+        a + H.minutesFor(ctx, d >= 1000 ? 'subt_short' : d >= 600 ? 'subt_short' : 'cv', d) + (i < dists.length - 1 ? recFor(d).min : 0), 0);
       S.push(H.seg(ctx, 'WU', 'Easy warm-up', Math.max(12, (H.slot - work) * 0.6), 'easy', null, {}));
       dists.forEach((d, i) => {
-        const zone = d >= 1000 ? 'subt_long' : d >= 600 ? 'subt_med' : 'subt_short';
+        const zone = d >= 600 ? 'subt_short' : 'cv';
         const m = H.minutesFor(ctx, zone, d);
         S.push(H.seg(ctx, 'WORK', U.fmtRepDistance(d, ctx.unit) + ' relaxed', m, zone, null, { quality: true, distM: d }));
         q += m; qm += d;
-        if (i < dists.length - 1) S.push(H.seg(ctx, 'REC', 'Recovery — 80 s jog or walk', 1.3, 'easy', rec, {}));
+        if (i < dists.length - 1) {
+          const r = recFor(d);
+          S.push(H.seg(ctx, 'REC', r.label, r.min, 'easy', r.mode, {}));
+        }
       });
       S.push(H.seg(ctx, 'CD', 'Easy cool-down', Math.max(6, (H.slot - work) * 0.4), 'easy', null, {}));
       return { segments: S, quality: q, qualityM: qm };

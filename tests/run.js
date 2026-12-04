@@ -269,6 +269,88 @@ t('distance-based reps scale to the runner, not to the elite who invented them',
   ok(a.dose.verdict !== 'high' && b.dose.verdict !== 'high');
 });
 
+
+/* ================= recovery prescriptions ================= */
+t('every recovery modality is fully documented', () => {
+  Object.keys(Lib.RECOVERY_MODES).forEach((k) => {
+    const m = Lib.RECOVERY_MODES[k];
+    eq(m.code, k, 'modality code mismatch for ' + k);
+    ok(m.label && m.label.length > 3, k + ' has no label');
+    ok(m.icon, k + ' has no icon');
+    ok(m.allow && m.allow.length > 15, k + ' does not say what is allowed');
+    ok(m.why && m.why.length > 30, k + ' does not say why');
+    ok(m.paceMult || m.zone, k + ' has neither a pace multiplier nor a zone');
+  });
+});
+t('recovery modalities are physiologically consistent with their sessions', () => {
+  const HILL_OK = { walk_down: 1, downhill_jog: 1, uphill_return: 1, must_walk: 1, jog_or_walk: 1, full_rest: 1, walk_or_stand: 1 };
+  const ACTIVE = { must_jog: 1, must_float: 1, jog_or_walk: 1, jog_walk_jog: 1, downhill_jog: 1 };
+  [62, 122].forEach((slot) => {
+    Lib.TEMPLATES.forEach((tp) => {
+      const b = Lib.build(tp.id, { zones: Zres.zones, unit: 'km', slotMin: slot });
+      b.segments.filter((s) => s.phase === 'REC').forEach((s) => {
+        const c = s.rec && s.rec.code;
+        ok(c, tp.id + ' has a recovery with no modality');
+        // you cannot stand still or jog on the flat halfway up a hill
+        if (tp.terrain === 'hill') ok(HILL_OK[c], tp.id + ' is a hill session but recovers with "' + c + '"');
+        // oxygen kinetics matter in VO2max work, so the recovery must stay active
+        if (/^vo2/.test(tp.stim || '')) ok(ACTIVE[c], tp.id + ' is VO2max work recovering passively with "' + c + '"');
+        // threshold work and below should never demand complete standing rest
+        if (/^(subt_|lt2|mp_|buildup)/.test(tp.stim || '')) ok(c !== 'full_rest', tp.id + ' demands full rest for threshold work');
+      });
+    });
+  });
+});
+t('maximal hill sprints walk back down rather than jogging', () => {
+  ['hill_sprints_10', 'hill_sprints_8s', 'hill_15s_steep', 'easy_strides_hill'].forEach((id) => {
+    const b = Lib.build(id, { zones: Zres.zones, unit: 'km', slotMin: 62 });
+    const rec = b.segments.find((s) => s.phase === 'REC');
+    ok(rec, id + ' has no recovery');
+    eq(rec.rec.code, 'walk_down', id + ' should walk back down, not ' + rec.rec.code);
+  });
+});
+t('downhill reps recover on the way back up', () => {
+  const b = Lib.build('downhill_reps', { zones: Zres.zones, unit: 'km', slotMin: 62 });
+  eq(b.segments.find((s) => s.phase === 'REC').rec.code, 'uphill_return');
+});
+t('over/unders and alternations float, never jog', () => {
+  ['ou_6x_2over_2under', 'ou_4x_3over_3under', 'ou_km_alt', 'ou_cont_wave', 'ou_mona', 'fart_mona', 'long_mp_alt'].forEach((id) => {
+    const b = Lib.build(id, { zones: Zres.zones, unit: 'km', slotMin: id === 'long_mp_alt' ? 122 : 62 });
+    ok(b.segments.some((s) => s.rec && s.rec.code === 'must_float'), id + ' has no float segment');
+    ok(!b.segments.some((s) => s.rec && (s.rec.code === 'walk_or_stand' || s.rec.code === 'full_rest')),
+      id + ' lets the float become a standing rest');
+  });
+});
+t('repetition and special-endurance work gets a genuine recovery', () => {
+  const FULLISH = { walk_or_stand: 1, full_rest: 1, must_walk: 1, walk_down: 1, must_jog: 1, jog_or_walk: 1, must_float: 1 };
+  Lib.BY_STIM.rep_speed.concat(Lib.BY_STIM.special_endurance).forEach((tp) => {
+    const b = Lib.build(tp.id, { zones: Zres.zones, unit: 'km', slotMin: 62 });
+    b.segments.filter((s) => s.phase === 'REC').forEach((s) => {
+      ok(FULLISH[s.rec.code], tp.id + ' recovers with "' + s.rec.code + '"');
+    });
+  });
+});
+t('Easy Interval Method uses equal-distance recoveries on the short reps', () => {
+  [['eim_200s', 200], ['eim_300s', 300], ['eim_400s', 400]].forEach((pair) => {
+    const tp = Lib.BY_ID[pair[0]];
+    eq(tp.recDist, pair[1], pair[0] + ' recovery distance should equal the rep distance');
+    eq(tp.rec, 'jog_walk_jog', pair[0] + ' should use Lok\'s jog-walk-jog recovery');
+  });
+  // the long reps are already sub-threshold, so the equal-distance rule is dropped
+  eq(Lib.BY_ID.eim_1000s.recDur, 2);
+  ok(!Lib.BY_ID.eim_1000s.recDist, 'the kilometre session should not use an equal-distance recovery');
+});
+t('every recovery modality is actually used by at least one workout', () => {
+  const used = {};
+  Lib.TEMPLATES.forEach((tp) => {
+    [62, 122].forEach((slot) => {
+      Lib.build(tp.id, { zones: Zres.zones, unit: 'km', slotMin: slot })
+        .segments.forEach((s) => { if (s.rec) used[s.rec.code] = (used[s.rec.code] || 0) + 1; });
+    });
+  });
+  Object.keys(Lib.RECOVERY_MODES).forEach((k) => ok(used[k], 'modality "' + k + '" is documented but never prescribed'));
+});
+
 /* ================= methods ================= */
 t('every method reference resolves to a real stimulus or template', () => {
   Meth.METHODS.forEach((m) => {

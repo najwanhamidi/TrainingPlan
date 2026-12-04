@@ -6,7 +6,7 @@ A training-plan generator for runners who **don't periodise** — who train week
 
 - 36 documented training methods, each as a rolling microcycle rather than a block
 - **Every method labelled for the race distances it is built for** — 800 m through ultra and trail
-- 138 interchangeable workouts across 33 stimuli
+- 138 interchangeable workouts across 33 stimuli, every recovery prescribed and justified
 - Pace zones from **7 race calculators**, heart-rate zones from **6 published systems** — pick any one, the average, a curated suggestion, or enter your own
 - Every workout offers alternatives that carry **the same stimulus**, so a swap changes how it feels, never what it trains
 - Every recovery states whether to **jog, float, walk or stand** — and why
@@ -141,6 +141,9 @@ Every recovery between reps states which modality applies and why:
 | **Any** | Jog, walk or stand | Sub-T targets a concentration, not oxygen kinetics — the form of recovery barely matters |
 | **Jog back down** | Easy descent | The descent *is* the recovery; hard downhills are where the damage comes from |
 | **Full recovery** | Stand, walk, stretch | Alactic work needs near-complete recovery or it becomes an anaerobic session |
+| **Walk back down** | Walk down, no jogging | Short hill sprints are chosen for high force with almost no eccentric load — jogging down puts that load straight back in |
+| **Walk or jog back up** | Easy return, walking is fine | On downhill reps the descent was the work and the climb is the recovery; pushing it gives you neither stimulus |
+| **Jog–walk–jog** | Equal distance to the rep, 10 s walk each end | Klaas Lok's structure: the equal-distance recovery is what keeps fast reps genuinely easy |
 
 Some sessions regulate themselves rather than following a fixed count. The Gerschler–Reindell intervals end the rep when heart rate reaches a ceiling, end the recovery when it falls to a floor, and end the *session* when that recovery stops arriving inside ninety seconds — so the dose is set by the day, not by the plan.
 
@@ -201,7 +204,7 @@ Open the live site and use *Add to Home Screen*. It installs as a PWA and works 
 node tests/run.js
 ```
 
-64 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, overrides and all four export formats. CI runs them on every push before deploying.
+75 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, overrides and all four export formats. CI runs them on every push before deploying.
 
 ---
 

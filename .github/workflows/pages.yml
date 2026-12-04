@@ -21,15 +21,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Run the engine test suite
         run: node tests/run.js
 
-  deploy:
+  # Build and deploy are kept as separate jobs, which is the layout GitHub's
+  # own template uses. Uploading and deploying inside one job intermittently
+  # fails with "Found 0 artifact(s)" because the artifact metadata has not
+  # propagated yet; the job boundary gives it time to settle.
+  build:
     needs: test
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,5 +38,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: "."
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4

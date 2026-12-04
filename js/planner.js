@@ -51,29 +51,62 @@
     };
     walk(0, []);
 
-    // circular gaps including the long run and rest day as "used" days
-    const score = (c) => {
+    /* Score by what actually matters: how many hard days end up adjacent.
+     *
+     * Minimum gap is useless on its own here, because the long run sits next
+     * to one of the weekdays in almost every configuration, so every candidate
+     * ties at a gap of 1 and the tie-break ends up choosing. Two quality days
+     * back to back is the thing to avoid; a quality day next to the long run
+     * is tolerable — it is what most people actually run at the weekend — so
+     * it costs much less.
+     */
+    const penalty = (c) => {
+      const isQuality = {};
+      c.forEach((d) => { isQuality[d] = true; });
       const marks = c.slice().concat([longDay]).sort((a, b) => a - b);
-      let minGap = 99;
+      let p = 0;
+      const gaps = [];
       for (let i = 0; i < marks.length; i++) {
         const a = marks[i];
         const b = marks[(i + 1) % marks.length];
         const gap = (b - a + 7) % 7 || 7;
-        minGap = Math.min(minGap, gap);
+        gaps.push(gap);
+        if (gap === 1) p += (isQuality[a] && isQuality[b]) ? 10 : 3;
       }
-      const early = preferredStart != null ? -Math.abs(c[0] - preferredStart) * 0.01 : 0;
-      return minGap + early;
+      // spread the remaining days as evenly as the week allows
+      const mean = gaps.reduce((x, y) => x + y, 0) / gaps.length;
+      const variance = gaps.reduce((x, y) => x + (y - mean) * (y - mean), 0) / gaps.length;
+      p += variance * 0.5;
+      // deterministic tie-break: start the week's quality earlier rather than later
+      if (preferredStart != null) p += c[0] * 0.001;
+      return p;
     };
-    combos.sort((a, b) => score(b) - score(a));
+    combos.sort((a, b) => penalty(a) - penalty(b));
     return combos[0];
   }
 
   /* ------------------------------------------------------------------ *
    * Resolve a stimulus (or explicit template id) to a template
    * ------------------------------------------------------------------ */
+  /* How hard each stimulus is, for ordering purposes only. Higher is harder. */
+  const INTENSITY = {
+    rest: 0, recovery_run: 0, easy: 0, easy_strides: 1, maf_aerobic: 0,
+    long_easy: 1, long_prog: 2, long_subt: 3, long_mp: 3, b2b_long: 2,
+    buildup: 3, eim_short: 2, eim_long: 2, igloi_set: 3,
+    subt_long: 3, subt_med: 3, subt_short: 4, subt_double_am: 3, subt_double_pm: 4,
+    mp_tempo: 4, lt2_cont: 5, over_under: 5, cv: 5, fartlek: 5,
+    vo2_long: 6, vo2_short: 6, hr_interval: 6, rep_speed: 5, special_endurance: 6,
+    hill_long: 5, hill_short: 2, vert: 3, downhill: 4
+  };
+  const hardness = (s) => (typeof s === 'object' ? Math.max(INTENSITY[s.am] || 3, INTENSITY[s.pm] || 3) : (INTENSITY[s] != null ? INTENSITY[s] : 3));
+
   /* Stimuli that exist only as hill work. With hills excluded the planner
    * substitutes the nearest flat stimulus rather than silently serving a hill
    * session anyway. */
+  /* Easy-day add-ons that are genuine neuromuscular load rather than a few
+   * relaxed strides. */
+  const HEAVY_EASY = ['easy_strides_hill'];
+
   const HILL_ONLY_SUBSTITUTE = {
     hill_short: 'rep_speed',
     hill_long: 'vo2_long',
@@ -101,6 +134,10 @@
       stim = p.stim;
     }
     let pool = (Lib.BY_STIM[stim] || []).filter((t) => !(opts.excludeHills && t.terrain === 'hill'));
+    if (opts.avoid && opts.avoid.length) {
+      const trimmed = pool.filter((t) => opts.avoid.indexOf(t.id) < 0);
+      if (trimmed.length) pool = trimmed;
+    }
     if (!pool.length) pool = Lib.BY_STIM[stim] || [];
     if (!pool.length) pool = Lib.BY_STIM.easy;
     if (!pool.length) pool = [Lib.BY_ID.easy_plain];
@@ -137,6 +174,7 @@
     }
 
     let nQ = qList.length + midLong.length;
+    let qReordered = false;
     if (load.dropQuality > 0) {
       const drop = Math.min(load.dropQuality, qList.length);
       qList.splice(qList.length - drop, drop);
@@ -151,7 +189,35 @@
       if (cand !== restDay) b2bDay = cand;
     }
     const qDays = placeQuality(restDay, longDay, nQ, (restDay + 1) % 7, b2bDay == null ? [] : [b2bDay]);
+
+    /* If the long run itself carries quality, do not also put the week's
+     * hardest session on the day before it. Reorder the quality slots so the
+     * hardest stimulus moves away from the long run rather than into it. */
+    const longHardness = hardness(pat.long || 'long_easy');
+    if (longHardness >= 2 && qList.length > 1 && qDays.length === qList.length) {
+      const dayBeforeLong = (longDay + 6) % 7;
+      const idxBefore = qDays.indexOf(dayBeforeLong);
+      if (idxBefore >= 0) {
+        let hardest = 0;
+        for (let i = 1; i < qList.length; i++) if (hardness(qList[i]) > hardness(qList[hardest])) hardest = i;
+        if (hardest === idxBefore && hardness(qList[hardest]) > hardness(qList[0])) {
+          // swap the hardest session into the slot furthest from the long run
+          let target = 0;
+          let bestGap = -1;
+          qDays.forEach((d, i) => {
+            const gap = Math.min((longDay - d + 7) % 7, (d - longDay + 7) % 7);
+            if (gap > bestGap) { bestGap = gap; target = i; }
+          });
+          const tmp = qList[target];
+          qList[target] = qList[idxBefore];
+          qList[idxBefore] = tmp;
+          qReordered = true;
+        }
+      }
+    }
     const days = [];
+    let heavyUsed = false;
+    let easyIdx = 0;
     let qPtr = 0;
     let mlPtr = 0;
     const order = [1, 2, 3, 4, 5, 6, 0];   // Monday-first display order
@@ -206,7 +272,14 @@
         entry.role = 'easy';
         let stim = pat.easy || 'easy';
         if (pat.strides) stim = 'easy_strides';
-        const t = pickTemplate(stim, { excludeHills, prefer: pat.easyPrefer, rotate: weekIndex + dow });
+        /* Hill sprints are near-maximal force work. One a week is plenty, and
+         * two on consecutive days is a strength session nobody asked for. */
+        const t = pickTemplate(stim, {
+          excludeHills, prefer: pat.easyPrefer, rotate: weekIndex + easyIdx,
+          avoid: heavyUsed ? HEAVY_EASY : null
+        });
+        if (HEAVY_EASY.indexOf(t.id) >= 0) heavyUsed = true;
+        easyIdx++;
         entry.sessions.push(makeSession(t, args, { slotMin: Math.round(state.weekdayMin * dl.volume) }));
       }
       days.push(entry);
@@ -236,7 +309,7 @@
     }
     return {
       index: weekIndex, cycleIndex, label: pat.label, note: pat.note,
-      startISO, days, load, nearRace, b2bDay,
+      startISO, days, load, nearRace, b2bDay, qReordered,
       qualityDays: nQ
     };
   }
@@ -551,7 +624,7 @@
     return out;
   }
 
-  const API = { RACES, TAPER_EVIDENCE, plan, placeQuality, pickTemplate, buildTaper };
+  const API = { RACES, TAPER_EVIDENCE, INTENSITY, plan, placeQuality, pickTemplate, buildTaper };
   root.Planner = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

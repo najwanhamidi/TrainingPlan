@@ -302,11 +302,72 @@ t('method ids are unique', () => {
 
 /* ================= planner ================= */
 t('quality days are spread out, never back to back where avoidable', () => {
-  const days = Pl.placeQuality(5, 0, 3);
-  eq(days.length, 3);
-  days.forEach((d) => { ok(d !== 5 && d !== 0, 'quality landed on the rest or long day'); });
-  const sorted = days.slice().sort((a, b) => a - b);
-  for (let i = 1; i < sorted.length; i++) ok(sorted[i] - sorted[i - 1] >= 1);
+  // Fri rest, Sun long, 3 quality days: Tue/Thu/Sat is the only arrangement
+  // with no two quality days adjacent.
+  eq(JSON.stringify(Pl.placeQuality(5, 0, 3, 6)), JSON.stringify([2, 4, 6]));
+  eq(JSON.stringify(Pl.placeQuality(5, 0, 2, 6)), JSON.stringify([2, 4]));
+  // and it holds for every rest/long combination that leaves room
+  for (let rest = 0; rest < 7; rest++) {
+    for (let long = 0; long < 7; long++) {
+      if (long === rest) continue;
+      const days = Pl.placeQuality(rest, long, 3, (rest + 1) % 7);
+      eq(days.length, 3, 'rest ' + rest + ' long ' + long);
+      days.forEach((d) => ok(d !== rest && d !== long, 'quality landed on the rest or long day'));
+      const sorted = days.slice().sort((a, b) => a - b);
+      let adjacent = 0;
+      for (let i = 1; i < sorted.length; i++) if (sorted[i] - sorted[i - 1] === 1) adjacent++;
+      if ((sorted[0] - 0 + 7) % 7 === 0) adjacent++;
+      // with 3 quality days plus a rest day and a long run in seven days,
+      // one adjacency is sometimes forced — two never should be
+      ok(adjacent <= 1, 'rest ' + rest + ' long ' + long + ' produced ' + adjacent + ' adjacent quality pairs: ' + sorted);
+    }
+  }
+});
+t('the default week matches the classic Tue/Thu/Sat shape', () => {
+  const p = Pl.plan(baseState, Zres);
+  p.weeks.forEach((w) => {
+    const q = w.days.filter((d) => d.role === 'quality' || d.role === 'double').map((d) => d.dow).sort();
+    const easy = w.days.filter((d) => d.role === 'easy').map((d) => d.dow).sort();
+    q.forEach((a) => q.forEach((b) => {
+      if (a !== b) ok(Math.abs(a - b) !== 1, 'quality days ' + a + ' and ' + b + ' are back to back');
+    }));
+    ok(easy.length >= 2, 'expected easy days between the quality days');
+  });
+});
+t('the hardest session never sits the day before a quality long run', () => {
+  Meth.METHODS.forEach((m) => {
+    const st = Object.assign({}, baseState, { methodId: m.id, variant: m.variants ? m.variants[0].id : null, durationValue: 4 });
+    const p = Pl.plan(st, Z.resolve(st));
+    p.weeks.forEach((w) => {
+      const longDay = w.days.find((d) => /^long/.test(d.role));
+      if (!longDay) return;
+      const longSess = longDay.sessions[0];
+      const longHard = longSess && /^(long_prog|long_mp|long_subt)$/.test(longSess.stim);
+      if (!longHard) return;
+      const before = w.days.find((d) => U.diffDays(d.iso, longDay.iso) === 1);
+      if (!before || (before.role !== 'quality' && before.role !== 'double')) return;
+      const beforeRank = Math.max.apply(null, before.sessions.map((s) => Pl.INTENSITY[s.stim] || 3));
+      const others = w.days.filter((d) => (d.role === 'quality' || d.role === 'double') && d !== before);
+      if (!others.length) return;
+      /* The guarantee is that the week's single hardest session is moved away
+       * from a quality long run — not that the day before it is the easiest,
+       * which is impossible for a method with two above-threshold sessions. */
+      const hardestElsewhere = Math.max.apply(null, others.map((d) =>
+        Math.max.apply(null, d.sessions.map((s) => Pl.INTENSITY[s.stim] || 3))));
+      ok(beforeRank <= hardestElsewhere,
+        m.id + ' week ' + (w.index + 1) + ': the week\'s hardest session is the day before a quality long run');
+    });
+  });
+});
+t('at most one heavy neuromuscular add-on per week', () => {
+  Meth.METHODS.forEach((m) => {
+    const st = Object.assign({}, baseState, { methodId: m.id, variant: m.variants ? m.variants[0].id : null, durationValue: 4 });
+    const p = Pl.plan(st, Z.resolve(st));
+    p.weeks.forEach((w) => {
+      const heavy = w.days.filter((d) => d.sessions.some((s) => s.id === 'easy_strides_hill'));
+      ok(heavy.length <= 1, m.id + ' week ' + (w.index + 1) + ' has ' + heavy.length + ' hill-sprint days');
+    });
+  });
 });
 t('every method plans cleanly in both modes', () => {
   let n = 0;

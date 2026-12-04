@@ -1,1073 +1,988 @@
-// Main Application Controller
-
-import {
-  HR_ZONE_META,
-  PACE_ZONE_META,
-  RACE_DISTANCES,
-  WEATHER_CONDITIONS,
-  addDaysISO,
-  clamp,
-  createDefaultState,
-  formatDuration,
-  formatHrRange,
-  formatMinutesReadable,
-  formatPace,
-  formatPaceRange,
-  getSuggestedTaperDays,
-  kmToDisplayDist,
-  parsePaceToSecPerKm,
-  resolveHrZones,
-  resolvePaces,
-  seedManualHrFromLthr,
-  seedManualPacesFromRace,
-  todayISO
-} from './physiology.js';
-import { METHOD_DEFINITIONS, getMethodMeta } from './methods.js';
-import { addMonthsEndISO, formatReadableDate, formatShortDate, generateTrainingPlan } from './scheduler.js';
-import { downloadFile, isDesktopMode, loadPersistedState, probeDesktopServer, savePersistedState } from './storage.js';
-import { exportConfigJSON, exportToCSV, exportToICS, parseImportedConfigJSON } from './exporters.js';
-import { renderIntensitySvgChart, renderVolumeSvgChart } from './charts.js';
-
-let state = createDefaultState();
-let currentPlan = null;
-let activeTab = 'calendar';
-let activeFilter = 'all';
-let selectedDateISO = null;
-
-const $ = (id) => document.getElementById(id);
-
-function showToast(msg) {
-  const container = $('toast-container');
-  const el = document.createElement('div');
-  el.className = 'toast';
-  el.textContent = msg;
-  container.appendChild(el);
-  setTimeout(() => el.remove(), 3200);
-}
-
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function applyTheme() {
-  document.documentElement.setAttribute('data-theme', state.theme || 'dark');
-  $('theme-toggle-btn').textContent = state.theme === 'light' ? '🌙' : '☀️';
-}
-
-function renderMethodCards() {
-  const container = $('method-cards');
-  container.innerHTML = METHOD_DEFINITIONS.map((m) => {
-    const active = m.id === state.method ? 'active' : '';
-    return `
-      <button type="button" class="method-option ${active}" data-method="${m.id}">
-        <div class="method-opt-top">
-          <span class="method-opt-name">${escapeHtml(m.shortName)}</span>
-          <span class="method-opt-tag">${escapeHtml(m.tag)}</span>
-        </div>
-        <div class="method-opt-desc">${escapeHtml(m.bestFor)}</div>
-      </button>
-    `;
-  }).join('');
-
-  container.querySelectorAll('.method-option').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.method = btn.dataset.method;
-      persistAndRender();
-    });
-  });
-
-  $('nsa-plus-options').classList.toggle('hidden', state.method !== 'nsa_plus');
-  $('pure-nsa-options').classList.toggle('hidden', state.method !== 'pure_nsa');
-  $('ceiling-variant-select').value = state.ceilingVariant || 'alternate';
-  $('nsa-biweekly-durability').checked = Boolean(state.nsaBiweeklyDurability);
-  $('exclude-hills-toggle').checked = Boolean(state.excludeHills);
-  $('include-strength-toggle').checked = Boolean(state.includeStrength);
-
-  const flat = Boolean(state.excludeHills);
-  $('ceiling-opt-alt').textContent = flat
-    ? 'Alternate (30/15s ↔ Flat X-Factor Combo)'
-    : 'Alternate (30/15s ↔ Bakken Hills)';
-  $('ceiling-opt-hills').textContent = flat
-    ? 'Flat X-Factor Combo (Sub-T + 40s Reps)'
-    : 'Bakken X-Factor Combo Hills';
-}
-
-function renderHrControls() {
-  const isManual = state.hrMode === 'manual';
-  $('hr-mode-lthr').classList.toggle('active', !isManual);
-  $('hr-mode-manual').classList.toggle('active', isManual);
-  $('hr-lthr-box').classList.toggle('hidden', isManual);
-  $('hr-manual-box').classList.toggle('hidden', !isManual);
-
-  $('lthr-input').value = state.lthr;
-  const zones = resolveHrZones(state);
-  $('hr-quick-summary').textContent = `Easy ≤${zones.easy.cap} · Sub-T <${zones.subTShort.cap}`;
-
-  if (isManual) {
-    const editor = $('manual-hr-editor');
-    editor.innerHTML = HR_ZONE_META.map((meta) => {
-      const z = (state.manualHrZones && state.manualHrZones[meta.key]) || zones[meta.key];
-      return `
-        <div class="manual-row">
-          <span class="manual-row-lbl" title="${escapeHtml(meta.label)}">${escapeHtml(meta.label.split('(')[0].trim())}</span>
-          <input type="number" class="input hr-edit" data-key="${meta.key}" data-field="min" value="${z.min}" min="80" max="220" title="Min bpm" />
-          <input type="number" class="input hr-edit" data-key="${meta.key}" data-field="max" value="${z.max}" min="80" max="220" title="Max bpm" />
-          <input type="number" class="input hr-edit" data-key="${meta.key}" data-field="cap" value="${z.cap}" min="80" max="220" title="Cap bpm" />
-        </div>
-      `;
-    }).join('');
-
-    editor.querySelectorAll('.hr-edit').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        const key = inp.dataset.key;
-        const field = inp.dataset.field;
-        const val = clamp(Math.round(Number(inp.value) || 140), 80, 220);
-        if (!state.manualHrZones) state.manualHrZones = seedManualHrFromLthr(state.lthr);
-        state.manualHrZones[key] = { ...state.manualHrZones[key], [field]: val };
-        persistAndRender();
-      });
-    });
-  }
-}
-
-function renderPaceControls() {
-  const isManual = state.paceMode === 'manual';
-  $('pace-mode-race').classList.toggle('active', !isManual);
-  $('pace-mode-manual').classList.toggle('active', isManual);
-  $('pace-race-box').classList.toggle('hidden', isManual);
-  $('pace-manual-box').classList.toggle('hidden', !isManual);
-
-  $('race-dist-select').value = String(state.raceDistanceKm);
-  const totalSec = Math.max(60, Math.round(state.raceTimeSec || 1140));
-  $('race-hrs').value = Math.floor(totalSec / 3600);
-  $('race-mins').value = Math.floor((totalSec % 3600) / 60);
-  $('race-secs').value = totalSec % 60;
-
-  const { vdot, paces, weatherFactor } = resolvePaces(state);
-  const unit = state.unit || 'km';
-  $('weather-select').value = state.weatherCondition || 'ideal';
-  $('header-vdot-pill').textContent = weatherFactor > 1
-    ? `VDOT ${vdot.toFixed(1)} · +${Math.round((weatherFactor - 1) * 100)}% Heat`
-    : `VDOT ${vdot.toFixed(1)}`;
-  $('pace-quick-summary').textContent = `Easy ${formatPaceRange(paces.easy, unit)} · Sub-T ${formatPace(paces.subTMed.fast, unit, false)}–${formatPace(paces.subTMed.slow, unit)}`;
-  $('manual-pace-unit-lbl').textContent = `per ${unit}`;
-
-  if (isManual) {
-    const editor = $('manual-pace-editor');
-    editor.innerHTML = PACE_ZONE_META.map((meta) => {
-      const p = (state.manualPaces && state.manualPaces[meta.key]) || paces[meta.key];
-      return `
-        <div class="manual-row pace-row">
-          <span class="manual-row-lbl" title="${escapeHtml(meta.label)}">${escapeHtml(meta.label.split('(')[0].trim())}</span>
-          <input type="text" class="input pace-edit" data-key="${meta.key}" data-field="fast" value="${formatPace(p.fast, unit, false)}" title="Fast bound (mm:ss)" />
-          <input type="text" class="input pace-edit" data-key="${meta.key}" data-field="slow" value="${formatPace(p.slow, unit, false)}" title="Slow bound (mm:ss)" />
-        </div>
-      `;
-    }).join('');
-
-    editor.querySelectorAll('.pace-edit').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        const parsed = parsePaceToSecPerKm(inp.value, state.unit || 'km');
-        if (!parsed) {
-          showToast('Enter pace as mm:ss (e.g. 4:10)');
-          renderPaceControls();
-          return;
-        }
-        const key = inp.dataset.key;
-        const field = inp.dataset.field;
-        if (!state.manualPaces) state.manualPaces = seedManualPacesFromRace(state.raceDistanceKm, state.raceTimeSec);
-        state.manualPaces[key] = { ...state.manualPaces[key], [field]: parsed };
-        persistAndRender();
-      });
-    });
-  }
-}
-
-function renderModeAndScheduleControls() {
-  const isRace = state.planMode === 'race';
-  $('mode-continuous-btn').classList.toggle('active', !isRace);
-  $('mode-race-btn').classList.toggle('active', isRace);
-  $('continuous-mode-box').classList.toggle('hidden', isRace);
-  $('race-mode-box').classList.toggle('hidden', !isRace);
-
-  $('start-date-input').value = state.startDate;
-  $('duration-val-input').value = state.durationValue;
-  $('duration-unit-select').value = state.durationUnit;
-  $('duration-val-input').max = state.durationUnit === 'months' ? '12' : '52';
-
-  $('race-date-input').value = state.raceDate;
-  $('target-race-dist-select').value = state.targetRaceDistId;
-
-  const isCustomTaper = state.taperMode === 'custom';
-  $('taper-suggested-btn').classList.toggle('active', !isCustomTaper);
-  $('taper-custom-btn').classList.toggle('active', isCustomTaper);
-  $('taper-custom-box').classList.toggle('hidden', !isCustomTaper);
-  $('custom-taper-days').value = state.customTaperDays;
-
-  const suggestedDays = getSuggestedTaperDays(state.targetRaceDistId);
-  $('taper-info-box').textContent = isCustomTaper
-    ? `Custom exponential taper: ${state.customTaperDays} days (preserves intensity & frequency, drops volume).`
-    : `Suggested exponential taper for ${state.targetRaceDistId}: ${suggestedDays} days leading into Race Day.`;
-
-  $('deload-select').value = String(state.deloadEvery);
-  $('rest-day-select').value = String(state.restDay);
-  $('longrun-day-select').value = String(state.longRunDay);
-  $('weekday-min-input').value = state.weekdayMin;
-  $('longrun-min-input').value = state.longRunMin;
-
-  $('unit-km-btn').classList.toggle('active', state.unit !== 'mi');
-  $('unit-mi-btn').classList.toggle('active', state.unit === 'mi');
-  $('filter-taper-btn').classList.toggle('hidden', !isRace);
-}
-
-function renderSummaryStrips(plan) {
-  const unit = state.unit || 'km';
-  const noticesEl = $('notices-banner');
-  if (plan.notices.length > 0) {
-    noticesEl.textContent = plan.notices.join(' ');
-    noticesEl.classList.remove('hidden');
-  } else {
-    noticesEl.classList.add('hidden');
-  }
-
-  const logs = state.workoutLogs || {};
-  const runnableDays = plan.days.filter((d) => d.workout.type !== 'rest');
-  const completedCount = runnableDays.filter((d) => logs[d.dateISO] && logs[d.dateISO].completed).length;
-
-  const avgDist = kmToDisplayDist(plan.summary.avgWeeklyKm, unit).toFixed(1);
-  const totalDist = kmToDisplayDist(plan.summary.totalKm, unit).toFixed(0);
-  const ip = plan.summary.intensityPct;
-
-  const modeTitle = state.planMode === 'race'
-    ? `Target: ${plan.targetRaceDist.id} (${plan.effectiveTaperDays}d taper)`
-    : `Continuous (${plan.totalWeeks} weeks)`;
-
-  $('kpi-strip').innerHTML = `
-    <div class="kpi-card">
-      <div class="kpi-label">Plan Horizon</div>
-      <div class="kpi-value">${plan.totalDays} Days</div>
-      <div class="kpi-sub">${formatShortDate(plan.startDate)} → ${formatShortDate(plan.endDate)} · ${modeTitle}</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Avg Weekly Volume</div>
-      <div class="kpi-value">${avgDist} ${unit}/wk</div>
-      <div class="kpi-sub">${formatMinutesReadable(plan.summary.avgWeeklyMin)}/wk · Total ${totalDist} ${unit}</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Intensity Split (TID)</div>
-      <div class="kpi-value">${ip.z1}% Easy / ${ip.z3_subT + ip.z4_ceiling}% Q</div>
-      <div class="kpi-sub">Z1 ${ip.z1}% · MP ${ip.z2_mp}% · Sub-T ${ip.z3_subT}% · Ceil ${ip.z4_ceiling}%</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Completed Workouts</div>
-      <div class="kpi-value">${completedCount} / ${runnableDays.length}</div>
-      <div class="kpi-sub">${runnableDays.length ? Math.round((completedCount / runnableDays.length) * 100) : 0}% logged across plan</div>
-    </div>
-  `;
-
-  const predEntries = [
-    ['5K', plan.predictions['5K'], 5],
-    ['10K', plan.predictions['10K'], 10],
-    ['15K', plan.predictions['15K'], 15],
-    ['Half Marathon', plan.predictions['HM'], 21.0975],
-    ['Marathon', plan.predictions['M'], 42.195]
-  ];
-
-  $('predictions-strip').innerHTML = `
-    <span class="pred-title">VDOT ${plan.vdot.toFixed(1)} Race Equivalents:</span>
-    ${predEntries.map(([name, sec, km]) => `
-      <span class="pred-chip">
-        <span>${name}</span>
-        <strong>${formatDuration(sec)}</strong>
-        <span class="hint-text">(${formatPace(sec / km, unit)})</span>
-      </span>
-    `).join('')}
-  `;
-}
-
-function renderCalendarTab(plan) {
-  const unit = state.unit || 'km';
-  const logs = state.workoutLogs || {};
-
-  // Populate week jump selector & Reset Swaps visibility
-  const jumpSel = $('jump-week-select');
-  jumpSel.innerHTML = plan.weeks
-    .map((wk) => `<option value="week-${wk.weekNumber}">W${wk.weekNumber} (${formatShortDate(wk.startISO)})</option>`)
-    .join('');
-
-  const swapCount = Object.keys(state.selectedAlternatives || {}).length;
-  const dateRepCount = Object.keys(state.customRepsByDate || {}).reduce((acc, d) => acc + Object.keys(state.customRepsByDate[d] || {}).length, 0);
-  const globalRepCount = Object.keys(state.globalRepOverrides || {}).length;
-  const customCount = swapCount + dateRepCount + globalRepCount;
-  const resetSwapsBtn = $('reset-swaps-btn');
-  resetSwapsBtn.classList.toggle('hidden', customCount === 0);
-  if (customCount > 0) {
-    resetSwapsBtn.textContent = `Reset Custom (${customCount})`;
-  }
-
-  const weeksHtml = plan.weeks.map((wk) => {
-    const visibleSlots = wk.slots.map((day, idx) => {
-      if (!day) {
-        return `<div class="day-tile empty-slot"><div class="day-top"><span>${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][idx]}</span></div></div>`;
-      }
-      const w = day.workout;
-      const log = logs[day.dateISO] || {};
-      const isCompleted = Boolean(log.completed);
-
-      // Apply filter visibility inside card
-      let dimmed = false;
-      if (activeFilter === 'quality' && (w.type === 'easy' || w.type === 'rest')) dimmed = true;
-      if (activeFilter === 'taper' && !day.isTaperDay && !day.isRaceDay) dimmed = true;
-      if (activeFilter === 'incomplete' && (isCompleted || w.type === 'rest')) dimmed = true;
-
-      if (dimmed) return '';
-
-      const dispDist = kmToDisplayDist(w.estKm, unit).toFixed(1);
-      const hrDisplay = w.segments.find((s) => s.phase === 'MAIN' || s.phase === 'RACE')?.hrRange || '';
-
-      return `
-        <div class="day-tile type-${w.type} ${isCompleted ? 'completed' : ''}" data-date="${day.dateISO}">
-          <div class="day-top">
-            <span><strong>${day.dayName}</strong> ${formatShortDate(day.dateISO)}</span>
-            ${w.type !== 'rest' ? `<input type="checkbox" class="day-check" data-check-date="${day.dateISO}" ${isCompleted ? 'checked' : ''} title="Mark completed" />` : ''}
-          </div>
-          <span class="day-badge">${escapeHtml(w.badge)}</span>
-          <div class="day-title">${escapeHtml(w.title)}</div>
-          <div class="day-extras">
-            ${w.strengthAddon ? '<span>💪 Strength</span>' : ''}
-            ${day.ratchetNote ? '<span>📈 Ratchet</span>' : ''}
-            ${day.daysOut !== null && day.daysOut > 0 && day.isTaperDay ? `<span>D-${day.daysOut}</span>` : ''}
-            ${day.isAlternativeActive ? '<span class="alt-pill-mini">🔄 Alt</span>' : ''}
-            ${w.repConfig && w.repConfig.isCustom ? `<span class="rep-pill-mini" title="${w.repConfig.scope === 'global' ? 'Globally customized reps' : 'Date-customized reps'}">✏️ ${w.repConfig.reps}×</span>` : ''}
-            ${w.doseCheck && w.doseCheck.status !== 'optimal' ? `<span class="dose-pill-mini dose-${escapeHtml(w.doseCheck.status)}" title="${escapeHtml(w.doseCheck.label)} (${escapeHtml(w.doseCheck.rangeText)})">⚖️ ${escapeHtml(w.doseCheck.status)}</span>` : ''}
-            ${day.options && day.options.length > 1 ? `<span class="hint-text">${day.options.length} opts</span>` : ''}
-          </div>
-          <div class="day-metrics">
-            <span>${w.type === 'rest' ? 'Off' : `${dispDist} ${unit}`}</span>
-            <span>${w.type === 'rest' ? 'Recovery' : `${w.totalMin}m`}</span>
-          </div>
-          ${hrDisplay && w.type !== 'rest' ? `<div class="hint-text" style="font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(hrDisplay)}</div>` : ''}
-        </div>
-      `;
-    }).join('');
-
-    if (!visibleSlots.trim()) return '';
-
-    const wkDist = kmToDisplayDist(wk.totalKm, unit).toFixed(1);
-    const im = wk.intensityMinutes;
-
-    return `
-      <article class="week-card phase-${wk.phaseType}" id="week-${wk.weekNumber}">
-        <div class="week-header">
-          <div class="week-title-wrap">
-            <span class="week-num">Week ${wk.weekNumber}</span>
-            <span class="week-dates">${formatShortDate(wk.startISO)} – ${formatShortDate(wk.endISO)}</span>
-            <span class="phase-badge ${wk.phaseType}">${escapeHtml(wk.phase)}</span>
-          </div>
-          <div class="week-stats">
-            <span><strong>${wkDist} ${unit}</strong></span>
-            <span><strong>${formatMinutesReadable(wk.totalMin)}</strong></span>
-            <span class="hint-text">Z1 ${im.z1}m · MP ${im.z2_mp}m · Sub-T ${im.z3_subT}m · Ceil ${im.z4_ceiling}m</span>
-          </div>
-        </div>
-        <div class="week-grid">${visibleSlots}</div>
-      </article>
-    `;
-  }).join('');
-
-  $('weeks-container').innerHTML = weeksHtml || '<div class="card-box">No workouts match the selected filter.</div>';
-
-  // Wire tile click & checkboxes
-  $('weeks-container').querySelectorAll('.day-check').forEach((chk) => {
-    chk.addEventListener('click', (e) => e.stopPropagation());
-    chk.addEventListener('change', () => {
-      const iso = chk.dataset.checkDate;
-      if (!state.workoutLogs) state.workoutLogs = {};
-      const prev = state.workoutLogs[iso] || {};
-      state.workoutLogs[iso] = { ...prev, completed: chk.checked };
-      persistAndRender();
-    });
-  });
-
-  $('weeks-container').querySelectorAll('.day-tile[data-date]').forEach((tile) => {
-    tile.addEventListener('click', () => openWorkoutModal(tile.dataset.date));
-  });
-}
-
-function renderZonesTab(plan) {
-  const unit = state.unit || 'km';
-  const hrZones = plan.hrZones;
-  const paces = plan.paces;
-
-  const paceRows = PACE_ZONE_META.map((meta) => {
-    const p = paces[meta.key];
-    const hrKey = meta.key === 'strides' ? 'ceiling' : meta.key;
-    const h = hrZones[hrKey];
-    const hrTxt = meta.key === 'strides' ? 'Alactic (ignore HR lag)' : formatHrRange(h, true);
-    return `
-      <tr>
-        <td><span class="color-dot" style="background:${h ? h.color : '#38bdf8'}"></span><strong>${escapeHtml(meta.label)}</strong></td>
-        <td><strong>${formatPaceRange(p, unit, true)}</strong></td>
-        <td>${escapeHtml(hrTxt)}</td>
-        <td class="hint-text">${escapeHtml(meta.role)}</td>
-      </tr>
-    `;
-  }).join('');
-
-  const wInfo = WEATHER_CONDITIONS.find((x) => x.id === (state.weatherCondition || 'ideal'));
-  const weatherBanner = plan.weatherFactor > 1 && wInfo
-    ? `<div class="callout-box mb-8"><strong>🌡️ ${escapeHtml(wInfo.label)}:</strong> ${escapeHtml(wInfo.note)}</div>`
-    : '';
-
-  $('zones-panel-content').innerHTML = `
-    <div class="card-box">
-      <h3>Master Training Paces &amp; Heart Rate Zones (${state.hrMode === 'manual' ? 'Manual HR' : `LTHR ${state.lthr} bpm`} · ${state.paceMode === 'manual' ? 'Manual Paces' : `VDOT ${plan.vdot.toFixed(1)}`})</h3>
-      ${weatherBanner}
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Zone / Gear</th>
-              <th>Target Pace (${unit})</th>
-              <th>Heart Rate Target &amp; Cap</th>
-              <th>Physiological Role</th>
-            </tr>
-          </thead>
-          <tbody>${paceRows}</tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="card-box">
-      <h3>Non-Periodized Auto-Progression &amp; Guardrails</h3>
-      <div class="callout-box mb-8">
-        <strong>1. HR Lag &amp; Heat Rule:</strong> Because HR lags 90–120s, pace governs Reps 1–2 while heart rate governs the back half. Never cross <strong>${hrZones.subTShort.cap} bpm</strong> on Sub-T reps (${hrZones.lt2.lthr} bpm LTHR ceiling). In heat/humidity, obey the HR cap and let pace slow 5–10 sec/${unit}.
-      </div>
-      <div class="callout-box ratchet mb-8">
-        <strong>2. The Automatic Ratchet (Getting Faster Without Time Trials):</strong> Whenever Long Sub-T finishes with final-rep average HR <strong>≤ ${hrZones.subTLong.max - 5} bpm</strong> across 2 consecutive weeks in comparable weather, tighten all training paces by <strong>3–4 sec/${unit}</strong>.
-      </div>
-      <div class="callout-box fuel">
-        <strong>3. Late-Race Armor &amp; Durability Fueling:</strong> Pair heavy low-rep strength + plyos after midweek quality runs (2×20m) and fuel <strong>60–80g carbs/hr</strong> on Durability Long Runs to preserve mechanical running economy past 90 minutes.
-      </div>
-    </div>
-  `;
-}
-
-function renderAnalyticsTab(plan) {
-  const unit = state.unit || 'km';
-  const volSvg = renderVolumeSvgChart(plan, unit);
-  const intSvg = renderIntensitySvgChart(plan);
-
-  const weekRows = plan.weeks.map((wk) => {
-    const im = wk.intensityMinutes;
-    const tot = Math.max(1, im.z1 + im.z2_mp + im.z3_subT + im.z4_ceiling);
-    const easyPct = Math.round((im.z1 / tot) * 100);
-    return `
-      <tr>
-        <td>W${wk.weekNumber}</td>
-        <td>${formatShortDate(wk.startISO)}</td>
-        <td><span class="phase-badge ${wk.phaseType}">${escapeHtml(wk.phase)}</span></td>
-        <td><strong>${kmToDisplayDist(wk.totalKm, unit).toFixed(1)} ${unit}</strong></td>
-        <td>${formatMinutesReadable(wk.totalMin)}</td>
-        <td>${im.z1}m (${easyPct}%)</td>
-        <td>${im.z2_mp}m</td>
-        <td>${im.z3_subT}m</td>
-        <td>${im.z4_ceiling}m</td>
-      </tr>
-    `;
-  }).join('');
-
-  $('analytics-panel-content').innerHTML = `
-    <div class="card-box">
-      <h3>Weekly Volume &amp; Phase Curve (${unit.toUpperCase()})</h3>
-      <div class="chart-scroll">${volSvg}</div>
-      <div class="legend-row">
-        <span class="legend-item"><span class="legend-swatch" style="background:#38bdf8"></span>Build / Evergreen</span>
-        <span class="legend-item"><span class="legend-swatch" style="background:#94a3b8"></span>Micro-Deload</span>
-        <span class="legend-item"><span class="legend-swatch" style="background:#f59e0b"></span>Taper</span>
-        <span class="legend-item"><span class="legend-swatch" style="background:#ef4444"></span>Race Week</span>
-      </div>
-    </div>
-
-    <div class="card-box">
-      <h3>Weekly Intensity Distribution (Minutes in Zone)</h3>
-      <div class="chart-scroll">${intSvg}</div>
-      <div class="legend-row">
-        <span class="legend-item"><span class="legend-swatch" style="background:#22c55e"></span>Easy Z1 (&lt;LT1)</span>
-        <span class="legend-item"><span class="legend-swatch" style="background:#3b82f6"></span>Steady / Marathon Pace</span>
-        <span class="legend-item"><span class="legend-swatch" style="background:#f59e0b"></span>Sub-T / LT2</span>
-        <span class="legend-item"><span class="legend-swatch" style="background:#a855f7"></span>Ceiling / VO2max / Strides</span>
-      </div>
-    </div>
-
-    <div class="card-box">
-      <h3>Week-by-Week Breakdown</h3>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Week</th>
-              <th>Start</th>
-              <th>Phase</th>
-              <th>Distance</th>
-              <th>Duration</th>
-              <th>Easy Z1</th>
-              <th>MP / Steady</th>
-              <th>Sub-T</th>
-              <th>Ceiling</th>
-            </tr>
-          </thead>
-          <tbody>${weekRows}</tbody>
-        </table>
-      </div>
-    </div>
-  `;
-}
-
-function renderGuideTab() {
-  $('guide-panel-content').innerHTML = `
-    <div class="guide-grid">
-      ${METHOD_DEFINITIONS.map((m) => `
-        <div class="guide-card ${m.id === state.method ? 'selected' : ''}">
-          <div class="method-opt-top">
-            <h3 style="margin:0;">${escapeHtml(m.name)}</h3>
-            <span class="method-opt-tag">${escapeHtml(m.tag)}</span>
-          </div>
-          <div class="hint-text"><strong>Category:</strong> ${escapeHtml(m.category)}</div>
-          <p style="margin:0;">${escapeHtml(m.summary)}</p>
-          <div class="callout-box"><strong>Best For:</strong> ${escapeHtml(m.bestFor)}</div>
-          <div class="hint-text"><strong>Research Basis:</strong> ${escapeHtml(m.research)}</div>
-          <div class="hint-text"><strong>Quality Frequency:</strong> ${escapeHtml(m.qualityDaysPerWeek)}</div>
-          <div class="mt-6">
-            <button type="button" class="btn btn-sm ${m.id === state.method ? 'btn-primary' : 'btn-secondary'} guide-select-btn" data-method="${m.id}">
-              ${m.id === state.method ? 'Active Method' : 'Switch to This Method'}
-            </button>
-          </div>
-        </div>
-      `).join('')}
-    </div>
-  `;
-
-  $('guide-panel-content').querySelectorAll('.guide-select-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.method = btn.dataset.method;
-      persistAndRender();
-      switchTab('calendar');
-    });
-  });
-}
-
-function openWorkoutModal(dateISO) {
-  const day = currentPlan.days.find((d) => d.dateISO === dateISO);
-  if (!day) return;
-  selectedDateISO = dateISO;
-
-  const unit = state.unit || 'km';
-  const w = day.workout;
-  const log = (state.workoutLogs && state.workoutLogs[dateISO]) || {};
-
-  $('modal-date-badge').textContent = `${day.dayFull} · ${formatReadableDate(dateISO)} · ${w.badge}`;
-  $('modal-title').textContent = w.title;
-  $('modal-subtitle').textContent = w.type === 'rest'
-    ? w.subtitle
-    : `${w.subtitle} · Est. ${kmToDisplayDist(w.estKm, unit).toFixed(1)} ${unit} (${w.totalMin} min)`;
-
-  const segHtml = (w.segments || []).map((seg) => {
-    const recBadge = seg.recoveryMode
-      ? `<span class="rec-mode-badge rec-${escapeHtml(seg.recoveryMode.code)}" title="${escapeHtml(seg.recoveryMode.reason)}">${escapeHtml(seg.recoveryMode.short)}</span>`
-      : '';
-    const recReason = seg.recoveryMode
-      ? `<div class="rec-mode-reason"><strong>${escapeHtml(seg.recoveryMode.label)}:</strong> ${escapeHtml(seg.recoveryMode.reason)}</div>`
-      : '';
-    return `
-      <div class="segment-item">
-        <div class="segment-top">
-          <div><span class="segment-phase phase-${escapeHtml(seg.phase)}">${escapeHtml(seg.phase)}</span>${escapeHtml(seg.text)}${recBadge}</div>
-          <span>${seg.durationMin} min</span>
-        </div>
-        <div class="segment-meta">
-          <span><strong>Pace:</strong> ${escapeHtml(seg.paceRange)}</span>
-          <span><strong>HR:</strong> ${escapeHtml(seg.hrRange)}</span>
-          <span><strong>RPE:</strong> ${escapeHtml(seg.rpe)}</span>
-        </div>
-        ${recReason}
-      </div>
-    `;
-  }).join('');
-
-  const altHtml = (day.options && day.options.length > 1) ? `
-    <div>
-      <div class="alt-section-title">Same-Stimulus Alternatives (${day.options.length} Options · Equivalent Training Effect)</div>
-      <div class="alt-list">
-        ${day.options.map((opt, idx) => {
-          const isActive = opt.optionId === day.activeOptionId;
-          const optDist = opt.type === 'rest' && opt.totalMin === 0
-            ? '0'
-            : `${kmToDisplayDist(opt.estKm, unit).toFixed(1)} ${unit}`;
-          return `
-            <button type="button" class="alt-card ${isActive ? 'active' : ''}" data-alt-id="${escapeHtml(opt.optionId)}">
-              <div class="alt-card-top">
-                <span>${escapeHtml(opt.badge)}</span>
-                <span class="alt-status-pill">${isActive ? 'Active' : (idx === 0 ? 'Default · Same Stimulus' : 'Swap · Same Stimulus')}</span>
-              </div>
-              <div class="alt-card-title">${escapeHtml(opt.title)}</div>
-              <div class="hint-text">${opt.totalMin === 0 ? 'Rest Day' : `${optDist} · ${opt.totalMin} min`}</div>
-              <div class="alt-card-why">${escapeHtml(opt.whyChoose || '')}</div>
-            </button>
-          `;
-        }).join('')}
-      </div>
-    </div>
-  ` : '';
-
-  const rc = w.repConfig;
-  const dc = w.doseCheck;
-  const doseIcons = { optimal: '✅', light: '⬇️', aggressive: '⚠️', excessive: '🛑' };
-  const repDoseHtml = (rc || dc) ? `
-    <div class="rep-editor-box" id="rep-dose-editor">
-      <div class="rep-editor-header">
-        <strong>🔁 Repetition &amp; Dose Sufficiency</strong>
-        ${dc ? `<span class="dose-verdict-pill dose-${escapeHtml(dc.status)}" id="modal-dose-verdict">${doseIcons[dc.status] || ''} ${escapeHtml(dc.label)} · ${dc.metricValue} ${escapeHtml(dc.metricUnit)} (Rec: ${escapeHtml(dc.rangeText)})</span>` : ''}
-      </div>
-      ${dc ? `<div class="hint-text">${escapeHtml(dc.rationale)}</div>` : ''}
-      ${rc ? `
-        <div class="rep-controls-row">
-          <div class="rep-stepper">
-            <button type="button" class="rep-btn" data-rep-target="reps" data-rep-delta="-1" aria-label="Decrease repetitions">−</button>
-            <input type="number" id="modal-rep-input" class="input rep-num-input" min="${rc.minReps}" max="${rc.maxReps}" value="${rc.reps}" />
-            <button type="button" class="rep-btn" data-rep-target="reps" data-rep-delta="1" aria-label="Increase repetitions">+</button>
-            <span class="hint-text"><strong>${escapeHtml(rc.unitLabel)}</strong> (Default: ${rc.defaultReps})</span>
-          </div>
-          ${rc.secondary != null ? `
-            <div class="rep-stepper">
-              <button type="button" class="rep-btn" data-rep-target="secondary" data-rep-delta="-1" aria-label="Decrease sets">−</button>
-              <input type="number" id="modal-sec-input" class="input rep-num-input" min="${rc.minSecondary}" max="${rc.maxSecondary}" value="${rc.secondary}" />
-              <button type="button" class="rep-btn" data-rep-target="secondary" data-rep-delta="1" aria-label="Increase sets">+</button>
-              <span class="hint-text"><strong>${escapeHtml(rc.secondaryLabel || 'sets')}</strong> (Default: ${rc.defaultSecondary})</span>
-            </div>
-          ` : ''}
-          <div class="rep-actions">
-            <span class="hint-text">${rc.scope === 'global' ? '🌐 Global custom' : rc.scope === 'date' ? '📅 This date only' : 'Method default'}</span>
-            ${rc.scope !== 'global' ? `<button type="button" id="rep-apply-global-btn" class="btn btn-secondary btn-sm" title="Apply this repetition count to all matching sessions in the plan">Apply to All</button>` : ''}
-            ${(state.customRepsByDate?.[dateISO]?.[w.optionId] || state.globalRepOverrides?.[w.optionId]) ? `<button type="button" id="rep-reset-btn" class="btn btn-secondary btn-sm">Reset Reps</button>` : ''}
-          </div>
-        </div>
-      ` : ''}
-    </div>
-  ` : '';
-
-  $('modal-body').innerHTML = `
-    ${w.stimulusTag ? `<div class="stimulus-banner"><span><strong>🎯 Target Stimulus:</strong> ${escapeHtml(w.stimulusTag)}</span><span class="hint-text">All alternatives preserve this stimulus</span></div>` : ''}
-    ${repDoseHtml}
-    ${segHtml || '<div class="callout-box">Complete rest day from running. Gentle walking, mobility, and sleep hygiene encouraged.</div>'}
-    ${w.strengthAddon ? `
-      <div class="callout-box strength">
-        <strong>💪 ${escapeHtml(w.strengthAddon.title)}</strong>
-        <ul style="margin:6px 0 4px 18px; padding:0;">
-          ${w.strengthAddon.items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
-        </ul>
-        <div class="hint-text">${escapeHtml(w.strengthAddon.note)}</div>
-      </div>
-    ` : ''}
-    ${w.fuelingNote ? `<div class="callout-box fuel"><strong>Fueling:</strong> ${escapeHtml(w.fuelingNote)}</div>` : ''}
-    ${w.coachingTip ? `<div class="callout-box"><strong>Coaching Note:</strong> ${escapeHtml(w.coachingTip)}</div>` : ''}
-    ${day.ratchetNote ? `<div class="callout-box ratchet"><strong>📈 Checkpoint:</strong> ${escapeHtml(day.ratchetNote)}</div>` : ''}
-    ${altHtml}
-
-    <div class="panel-card">
-      <div class="field-grid-2">
-        <div>
-          <label class="field-label" for="modal-actual-hr">Actual Avg / Peak HR (optional)</label>
-          <input type="text" id="modal-actual-hr" class="input" placeholder="e.g. 169 / 173 bpm" value="${escapeHtml(log.actualHr || '')}" />
-        </div>
-        <div>
-          <label class="field-label" for="modal-notes">Session Notes</label>
-          <input type="text" id="modal-notes" class="input" placeholder="Felt smooth, humid, etc." value="${escapeHtml(log.notes || '')}" />
-        </div>
-      </div>
-    </div>
-  `;
-
-  if (rc) {
-    const applyDateReps = (newReps, newSec) => {
-      const cleanR = clamp(Math.round(Number(newReps)), rc.minReps, rc.maxReps);
-      const cleanS = rc.secondary != null
-        ? clamp(Math.round(Number(newSec)), rc.minSecondary, rc.maxSecondary)
-        : null;
-      if (!state.customRepsByDate) state.customRepsByDate = {};
-      if (!state.customRepsByDate[dateISO]) state.customRepsByDate[dateISO] = {};
-      state.customRepsByDate[dateISO][w.optionId] = cleanS != null
-        ? { reps: cleanR, secondary: cleanS }
-        : { reps: cleanR };
-      persistAndRender();
-      openWorkoutModal(dateISO);
-    };
-
-    $('modal-body').querySelectorAll('.rep-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const delta = Number(btn.dataset.repDelta) || 0;
-        const target = btn.dataset.repTarget;
-        const curR = Number($('modal-rep-input')?.value ?? rc.reps);
-        const curS = rc.secondary != null ? Number($('modal-sec-input')?.value ?? rc.secondary) : null;
-        if (target === 'secondary' && curS != null) {
-          applyDateReps(curR, curS + delta);
-        } else {
-          applyDateReps(curR + delta, curS);
-        }
-      });
-    });
-
-    const repInp = $('modal-rep-input');
-    if (repInp) {
-      repInp.addEventListener('change', () => {
-        const curS = rc.secondary != null ? Number($('modal-sec-input')?.value ?? rc.secondary) : null;
-        applyDateReps(repInp.value, curS);
-      });
-    }
-
-    const secInp = $('modal-sec-input');
-    if (secInp) {
-      secInp.addEventListener('change', () => {
-        const curR = Number($('modal-rep-input')?.value ?? rc.reps);
-        applyDateReps(curR, secInp.value);
-      });
-    }
-
-    const applyGlobalBtn = $('rep-apply-global-btn');
-    if (applyGlobalBtn) {
-      applyGlobalBtn.addEventListener('click', () => {
-        if (!state.globalRepOverrides) state.globalRepOverrides = {};
-        state.globalRepOverrides[w.optionId] = rc.secondary != null
-          ? { reps: rc.reps, secondary: rc.secondary }
-          : { reps: rc.reps };
-        if (state.customRepsByDate && state.customRepsByDate[dateISO]) {
-          delete state.customRepsByDate[dateISO][w.optionId];
-          if (Object.keys(state.customRepsByDate[dateISO]).length === 0) {
-            delete state.customRepsByDate[dateISO];
-          }
-        }
-        persistAndRender();
-        openWorkoutModal(dateISO);
-        showToast(`Applied ${rc.reps} ${rc.unitLabel} to all matching sessions`);
-      });
-    }
-
-    const resetRepBtn = $('rep-reset-btn');
-    if (resetRepBtn) {
-      resetRepBtn.addEventListener('click', () => {
-        const hadDate = Boolean(state.customRepsByDate?.[dateISO]?.[w.optionId]);
-        if (hadDate) {
-          delete state.customRepsByDate[dateISO][w.optionId];
-          if (Object.keys(state.customRepsByDate[dateISO]).length === 0) {
-            delete state.customRepsByDate[dateISO];
-          }
-        } else if (state.globalRepOverrides?.[w.optionId]) {
-          delete state.globalRepOverrides[w.optionId];
-        }
-        persistAndRender();
-        openWorkoutModal(dateISO);
-        showToast('Repetition override cleared');
-      });
-    }
-  }
-
-  $('modal-body').querySelectorAll('.alt-card').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const altId = btn.dataset.altId;
-      if (!state.selectedAlternatives) state.selectedAlternatives = {};
-      if (altId === day.options[0].optionId) {
-        delete state.selectedAlternatives[dateISO];
-      } else {
-        state.selectedAlternatives[dateISO] = altId;
-      }
-      persistAndRender();
-      openWorkoutModal(dateISO);
-      showToast(`Updated workout for ${formatShortDate(dateISO)}`);
-    });
-  });
-
-  $('modal-completed-check').checked = Boolean(log.completed);
-  $('workout-modal').classList.remove('hidden');
-}
-
-function closeWorkoutModal() {
-  $('workout-modal').classList.add('hidden');
-  selectedDateISO = null;
-}
-
-function switchTab(tabId) {
-  activeTab = tabId;
-  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabId));
-  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tabId}`));
-}
-
-function renderAll() {
-  applyTheme();
-  renderMethodCards();
-  renderHrControls();
-  renderPaceControls();
-  renderModeAndScheduleControls();
-
-  currentPlan = generateTrainingPlan(state);
-  renderSummaryStrips(currentPlan);
-  renderCalendarTab(currentPlan);
-  renderZonesTab(currentPlan);
-  renderAnalyticsTab(currentPlan);
-  renderGuideTab();
-}
-
-function persistAndRender() {
-  savePersistedState(state);
-  renderAll();
-}
-
-function wireEvents() {
-  // Mobile drawer
-  $('mobile-config-toggle').addEventListener('click', () => $('config-sidebar').classList.add('open'));
-  $('mobile-config-close').addEventListener('click', () => $('config-sidebar').classList.remove('open'));
-
-  // Unit & Theme
-  $('unit-km-btn').addEventListener('click', () => { state.unit = 'km'; persistAndRender(); });
-  $('unit-mi-btn').addEventListener('click', () => { state.unit = 'mi'; persistAndRender(); });
-  $('theme-toggle-btn').addEventListener('click', () => {
-    state.theme = state.theme === 'light' ? 'dark' : 'light';
-    persistAndRender();
-  });
-
-  // Method sub-options
-  $('ceiling-variant-select').addEventListener('change', (e) => { state.ceilingVariant = e.target.value; persistAndRender(); });
-  $('nsa-biweekly-durability').addEventListener('change', (e) => { state.nsaBiweeklyDurability = e.target.checked; persistAndRender(); });
-  $('exclude-hills-toggle').addEventListener('change', (e) => { state.excludeHills = e.target.checked; persistAndRender(); });
-  $('include-strength-toggle').addEventListener('change', (e) => { state.includeStrength = e.target.checked; persistAndRender(); });
-
-  // HR mode
-  $('hr-mode-lthr').addEventListener('click', () => { state.hrMode = 'lthr'; persistAndRender(); });
-  $('hr-mode-manual').addEventListener('click', () => {
-    if (!state.manualHrZones) state.manualHrZones = seedManualHrFromLthr(state.lthr);
-    state.hrMode = 'manual';
-    persistAndRender();
-  });
-  $('lthr-input').addEventListener('change', (e) => {
-    state.lthr = clamp(Math.round(Number(e.target.value) || 178), 110, 220);
-    persistAndRender();
-  });
-  $('seed-hr-btn').addEventListener('click', () => {
-    state.manualHrZones = seedManualHrFromLthr(state.lthr);
-    persistAndRender();
-    showToast(`Manual HR zones seeded from LTHR ${state.lthr} bpm`);
-  });
-
-  // Pace mode
-  $('pace-mode-race').addEventListener('click', () => { state.paceMode = 'race'; persistAndRender(); });
-  $('pace-mode-manual').addEventListener('click', () => {
-    if (!state.manualPaces) state.manualPaces = seedManualPacesFromRace(state.raceDistanceKm, state.raceTimeSec);
-    state.paceMode = 'manual';
-    persistAndRender();
-  });
-  $('race-dist-select').addEventListener('change', (e) => {
-    state.raceDistanceKm = Number(e.target.value) || 5;
-    persistAndRender();
-  });
-  const onRaceTimeChange = () => {
-    const h = clamp(Number($('race-hrs').value) || 0, 0, 9);
-    const m = clamp(Number($('race-mins').value) || 0, 0, 59);
-    const s = clamp(Number($('race-secs').value) || 0, 0, 59);
-    const total = h * 3600 + m * 60 + s;
-    if (total >= 60) {
-      state.raceTimeSec = total;
-      persistAndRender();
-    }
+/* UI controller. */
+(function () {
+  'use strict';
+  const U = window.U, Z = window.Zones, Lib = window.Library, Meth = window.Methods, Pl = window.Planner, Ex = window.Exporter, E = window.PaceEngine;
+  const $ = (id) => document.getElementById(id);
+  const esc = U.esc;
+  const KEY = 'evergreen-run-planner-v2';
+
+  /* ------------------------------------------------------------------ */
+  const DEFAULTS = {
+    unit: 'km',
+    theme: 'light',
+    methodId: 'nsa_evergreen',
+    variant: 'balanced',
+    sex: 'm',
+    lthr: 178,
+    raceDistKey: 'hm',
+    customDist: 10000,
+    raceTime: 5100,
+    paceSource: 'suggested',
+    hrSource: 'suggested',
+    manualPace: null,
+    manualHr: null,
+    weather: 'ideal',
+    mode: 'continuous',
+    startDate: U.todayISO(),
+    durationValue: 12,
+    durationUnit: 'weeks',
+    raceDate: U.addDays(U.todayISO(), 84),
+    raceId: 'hm',
+    taperMode: 'suggested',
+    taperDays: 12,
+    restDay: 5,
+    longDay: 0,
+    weekdayMin: 62,
+    longMin: 122,
+    deloadEvery: 0,
+    excludeHills: false,
+    includeStrength: false,
+    overrides: {},
+    tab: 'plan'
   };
-  ['race-hrs', 'race-mins', 'race-secs'].forEach((id) => $(id).addEventListener('change', onRaceTimeChange));
-  $('seed-paces-btn').addEventListener('click', () => {
-    state.manualPaces = seedManualPacesFromRace(state.raceDistanceKm, state.raceTimeSec);
-    persistAndRender();
-    showToast('Manual paces seeded from race timing');
-  });
-  $('weather-select').addEventListener('change', (e) => {
-    state.weatherCondition = e.target.value;
-    persistAndRender();
-  });
+  let S = Object.assign({}, DEFAULTS);
+  let zones = null, plan = null;
+  let modalCtx = null;
 
-  // Plan mode & duration
-  $('mode-continuous-btn').addEventListener('click', () => { state.planMode = 'continuous'; persistAndRender(); });
-  $('mode-race-btn').addEventListener('click', () => { state.planMode = 'race'; persistAndRender(); });
-  $('start-date-input').addEventListener('change', (e) => {
-    if (e.target.value) { state.startDate = e.target.value; persistAndRender(); }
-  });
-  $('duration-val-input').addEventListener('change', (e) => {
-    const maxV = state.durationUnit === 'months' ? 12 : 52;
-    state.durationValue = clamp(Math.round(Number(e.target.value) || 12), 1, maxV);
-    persistAndRender();
-  });
-  $('duration-unit-select').addEventListener('change', (e) => {
-    state.durationUnit = e.target.value;
-    state.durationValue = state.durationUnit === 'months'
-      ? clamp(Math.round(state.durationValue / 4) || 3, 1, 12)
-      : clamp(state.durationValue * 4, 1, 52);
-    persistAndRender();
-  });
-
-  $('race-date-input').addEventListener('change', (e) => {
-    if (e.target.value) { state.raceDate = e.target.value; persistAndRender(); }
-  });
-  $('race-date-presets').querySelectorAll('.pill-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (btn.dataset.addWeeks) {
-        state.raceDate = addDaysISO(state.startDate, Number(btn.dataset.addWeeks) * 7 - 1);
-      } else if (btn.dataset.addMonths) {
-        state.raceDate = addMonthsEndISO(state.startDate, Number(btn.dataset.addMonths));
-      }
-      persistAndRender();
-    });
-  });
-
-  $('target-race-dist-select').addEventListener('change', (e) => {
-    state.targetRaceDistId = e.target.value;
-    persistAndRender();
-  });
-  $('taper-suggested-btn').addEventListener('click', () => { state.taperMode = 'suggested'; persistAndRender(); });
-  $('taper-custom-btn').addEventListener('click', () => { state.taperMode = 'custom'; persistAndRender(); });
-  $('custom-taper-days').addEventListener('change', (e) => {
-    state.customTaperDays = clamp(Math.round(Number(e.target.value) || 0), 0, 28);
-    persistAndRender();
-  });
-  $('deload-select').addEventListener('change', (e) => {
-    state.deloadEvery = Number(e.target.value) || 0;
-    persistAndRender();
-  });
-
-  // Weekly schedule
-  $('rest-day-select').addEventListener('change', (e) => {
-    state.restDay = Number(e.target.value);
-    if (state.longRunDay === state.restDay) {
-      state.longRunDay = state.restDay === 7 ? 6 : 7;
-    }
-    persistAndRender();
-  });
-  $('longrun-day-select').addEventListener('change', (e) => {
-    state.longRunDay = Number(e.target.value);
-    if (state.restDay === state.longRunDay) {
-      state.restDay = state.longRunDay === 5 ? 4 : 5;
-    }
-    persistAndRender();
-  });
-  $('weekday-min-input').addEventListener('change', (e) => {
-    state.weekdayMin = clamp(Math.round(Number(e.target.value) || 60), 35, 110);
-    persistAndRender();
-  });
-  $('longrun-min-input').addEventListener('change', (e) => {
-    state.longRunMin = clamp(Math.round(Number(e.target.value) || 120), 60, 210);
-    persistAndRender();
-  });
-  $('reset-defaults-btn').addEventListener('click', () => {
-    state = createDefaultState();
-    persistAndRender();
-    showToast('Reset to default profile (19:00 5K / 178 bpm LTHR)');
-  });
-
-  // Tabs & Calendar filters
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-  });
-  document.querySelectorAll('.filter-pill').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activeFilter = btn.dataset.filter;
-      document.querySelectorAll('.filter-pill').forEach((b) => b.classList.toggle('active', b === btn));
-      renderCalendarTab(currentPlan);
-    });
-  });
-  $('jump-week-select').addEventListener('change', (e) => {
-    const el = document.getElementById(e.target.value);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-  $('jump-today-btn').addEventListener('click', () => {
-    const today = todayISO();
-    const matchDay = currentPlan.days.find((d) => d.dateISO === today);
-    const targetWeek = matchDay ? `week-${matchDay.weekIndex + 1}` : 'week-1';
-    const el = document.getElementById(targetWeek);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      $('jump-week-select').value = targetWeek;
-    }
-  });
-  $('reset-swaps-btn').addEventListener('click', () => {
-    state.selectedAlternatives = {};
-    state.customRepsByDate = {};
-    state.globalRepOverrides = {};
-    persistAndRender();
-    showToast('All custom swaps and repetition edits restored to method defaults');
-  });
-
-  // Exports & Print
-  $('export-ics-btn').addEventListener('click', async () => {
-    const ics = exportToICS(currentPlan, state);
-    const res = await downloadFile(`evergreen-plan-${state.method}.ics`, ics, 'text/calendar;charset=utf-8');
-    if (res.ok) showToast('Calendar (.ics) exported');
-  });
-  $('export-csv-btn').addEventListener('click', async () => {
-    const csv = exportToCSV(currentPlan, state);
-    const res = await downloadFile(`evergreen-plan-${state.method}.csv`, csv, 'text/csv;charset=utf-8');
-    if (res.ok) showToast('Spreadsheet (.csv) exported');
-  });
-  $('export-json-btn').addEventListener('click', async () => {
-    const json = exportConfigJSON(state);
-    const res = await downloadFile('evergreen-run-backup.json', json, 'application/json');
-    if (res.ok) showToast('Profile & workout logs backed up (.json)');
-  });
-  $('import-json-input').addEventListener('change', async (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* private mode */ }
+  }
+  function load() {
     try {
-      const txt = await file.text();
-      state = parseImportedConfigJSON(txt, createDefaultState());
-      persistAndRender();
-      showToast('Backup imported successfully');
-    } catch (err) {
-      showToast(`Import failed: ${err.message}`);
-    }
-    e.target.value = '';
-  });
-  $('print-btn').addEventListener('click', () => window.print());
-
-  // Modal controls
-  $('modal-close-btn').addEventListener('click', closeWorkoutModal);
-  $('workout-modal').addEventListener('click', (e) => {
-    if (e.target.id === 'workout-modal') closeWorkoutModal();
-  });
-  $('modal-save-log-btn').addEventListener('click', () => {
-    if (!selectedDateISO) return;
-    if (!state.workoutLogs) state.workoutLogs = {};
-    state.workoutLogs[selectedDateISO] = {
-      completed: $('modal-completed-check').checked,
-      actualHr: $('modal-actual-hr').value.trim(),
-      notes: $('modal-notes').value.trim()
-    };
-    closeWorkoutModal();
-    persistAndRender();
-    showToast('Workout log saved');
-  });
-}
-
-async function boot() {
-  const desktop = await probeDesktopServer();
-  const badge = $('runtime-badge');
-  if (desktop) {
-    badge.textContent = 'Desktop · Local Save';
-  } else {
-    badge.textContent = 'GitHub Web';
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
-    }
+      const raw = localStorage.getItem(KEY);
+      if (raw) S = Object.assign({}, DEFAULTS, JSON.parse(raw));
+    } catch (e) { /* ignore */ }
+    if (!Meth.BY_ID[S.methodId]) S.methodId = DEFAULTS.methodId;
+    if (!S.overrides) S.overrides = {};
   }
 
-  state = await loadPersistedState(createDefaultState());
-  wireEvents();
-  renderAll();
-}
+  /* state → the shape zones.js and planner.js expect */
+  function planState() {
+    const d = raceDistM();
+    return Object.assign({}, S, { race: { distance: d, time: S.raceTime } });
+  }
+  function raceDistM() {
+    if (S.raceDistKey === 'custom') return Number(S.customDist) || 0;
+    const f = E.INPUT_DIST.find((x) => x.k === S.raceDistKey);
+    return f ? f.m : 0;
+  }
 
-boot();
+  /* ================================================================== *
+   * Sidebar
+   * ================================================================== */
+  function buildSidebar() {
+    // family filter
+    const fam = $('fam-sel');
+    fam.innerHTML = '<option value="">All families (' + Meth.METHODS.length + ' methods)</option>' +
+      Meth.FAMILIES.map((f) => '<option value="' + esc(f) + '">' + esc(f) + ' (' + Meth.METHODS.filter((m) => m.family === f).length + ')</option>').join('');
+    fam.onchange = () => { renderMethodCards(fam.value); };
+
+    // race distances
+    $('race-dist').innerHTML = E.INPUT_DIST.map((d) => '<option value="' + d.k + '">' + esc(d.label) + '</option>').join('');
+    $('target-race').innerHTML = Pl.RACES.map((r) => '<option value="' + r.id + '">' + esc(r.label) + '</option>').join('');
+
+    // sources
+    $('pace-src').innerHTML = Z.PACE_SOURCES.map((s) => '<option value="' + s.id + '">' + esc(s.name) + '</option>').join('');
+    $('hr-src').innerHTML = Z.HR_SOURCES.map((s) => '<option value="' + s.id + '">' + esc(s.name) + '</option>').join('');
+    $('weather').innerHTML = Z.WEATHER.map((w) => '<option value="' + w.id + '">' + esc(w.label) + '</option>').join('');
+
+    const dayOpts = U.DAY_NAMES.map((n, i) => '<option value="' + i + '">' + n + '</option>').join('');
+    $('rest-day').innerHTML = dayOpts;
+    $('long-day').innerHTML = dayOpts;
+  }
+
+  function renderMethodCards(family) {
+    const list = Meth.METHODS.filter((m) => !family || m.family === family);
+    $('method-cards').innerHTML = list.map((m) => (
+      '<div class="mcard' + (m.id === S.methodId ? ' on' : '') + '" data-m="' + m.id + '">' +
+      '<div class="mt">' + esc(m.name) + '</div>' +
+      '<div class="mm"><span class="pill">' + esc(m.tag) + '</span><span class="pill">' + esc((Meth.TID[m.tid] || {}).label || '') + '</span><span class="pill">' + m.cycleWeeks + '-wk cycle</span></div>' +
+      '<div class="ms">' + esc(m.summary.slice(0, 150)) + (m.summary.length > 150 ? '…' : '') + '</div>' +
+      '</div>'
+    )).join('');
+    Array.prototype.forEach.call($('method-cards').querySelectorAll('.mcard'), (el) => {
+      el.onclick = () => {
+        S.methodId = el.getAttribute('data-m');
+        const m = Meth.get(S.methodId);
+        S.variant = m.variants ? m.variants[0].id : null;
+        S.overrides = {};
+        render();
+      };
+    });
+  }
+
+  function syncSidebar() {
+    const m = Meth.get(S.methodId);
+    $('sum-method').textContent = m.short;
+    $('sum-fitness').textContent = zones.paceLabel + ' · ' + zones.hrLabel;
+    $('sum-sched').textContent = S.mode === 'race' ? 'race ' + U.fmtDate(S.raceDate, 'short') : plan.totalWeeks + ' weeks';
+    $('sum-opts').textContent = [S.excludeHills ? 'no hills' : null, S.includeStrength ? 'strength' : null, S.weather !== 'ideal' ? zones.weather.label.split(' ')[0].toLowerCase() : null].filter(Boolean).join(' · ') || 'default';
+
+    // variant
+    if (m.variants) {
+      $('variant-box').classList.remove('hidden');
+      $('variant-sel').innerHTML = m.variants.map((v) => '<option value="' + v.id + '">' + esc(v.name) + '</option>').join('');
+      if (!m.variants.some((v) => v.id === S.variant)) S.variant = m.variants[0].id;
+      $('variant-sel').value = S.variant;
+      const v = m.variants.find((x) => x.id === S.variant);
+      $('variant-note').textContent = v ? v.note : '';
+    } else { $('variant-box').classList.add('hidden'); }
+
+    $('race-dist').value = S.raceDistKey;
+    $('custom-dist-box').classList.toggle('hidden', S.raceDistKey !== 'custom');
+    $('custom-dist').value = S.customDist;
+    const t = S.raceTime;
+    $('race-h').value = Math.floor(t / 3600) || '';
+    $('race-m').value = Math.floor((t % 3600) / 60);
+    $('race-s').value = Math.round(t % 60);
+    $('sex-sel').value = S.sex;
+    $('lthr').value = S.lthr;
+    $('pace-src').value = S.paceSource;
+    $('hr-src').value = S.hrSource;
+    const ps = Z.PACE_SOURCES.find((x) => x.id === S.paceSource);
+    const hs = Z.HR_SOURCES.find((x) => x.id === S.hrSource);
+    $('pace-src-note').textContent = ps && ps.note ? ps.note : (ps && ps.kind === 'model' ? 'Every zone comes from this model alone; sub-threshold tiers are set as a fraction of its own threshold speed.' : '');
+    $('hr-src-note').textContent = hs && hs.note ? hs.note : (hs && hs.kind === 'system' ? 'Each training zone is mapped onto this system’s published zones; the mapping is shown in the Zones tab.' : '');
+    $('manual-pace-box').classList.toggle('hidden', S.paceSource !== 'manual');
+    $('manual-hr-box').classList.toggle('hidden', S.hrSource !== 'manual');
+    if (S.paceSource === 'manual') renderManualPace();
+    if (S.hrSource === 'manual') renderManualHr();
+
+    setSeg('mode-seg', 'mode', S.mode);
+    $('cont-box').classList.toggle('hidden', S.mode !== 'continuous');
+    $('race-box').classList.toggle('hidden', S.mode !== 'race');
+    $('start-date').value = S.startDate;
+    $('dur-val').value = S.durationValue;
+    $('dur-unit').value = S.durationUnit;
+    $('race-date').value = S.raceDate;
+    $('target-race').value = S.raceId;
+    setSeg('taper-seg', 'taper', S.taperMode);
+    $('taper-days-box').classList.toggle('hidden', S.taperMode !== 'custom');
+    $('taper-days').value = plan.taperDays || S.taperDays;
+    const rr = Pl.RACES.find((x) => x.id === S.raceId);
+    $('taper-note').innerHTML = '<span class="ic">i</span><span>' + esc((plan.taperDays || 0) + '-day taper. ' + (rr ? rr.note : '')) + '</span>';
+
+    $('rest-day').value = S.restDay;
+    $('long-day').value = S.longDay;
+    $('weekday-min').value = S.weekdayMin;
+    $('long-min').value = S.longMin;
+    $('deload').value = String(S.deloadEvery);
+    $('opt-hills').checked = !!S.excludeHills;
+    $('opt-strength').checked = !!S.includeStrength;
+    $('weather').value = S.weather;
+    $('weather-note').textContent = zones.weather.note;
+
+    setSeg('unit-seg', 'unit', S.unit);
+    const vd = zones.raceOk && zones.computed.results.vdot && zones.computed.results.vdot.metrics
+      ? zones.computed.results.vdot.metrics.vdot : null;
+    $('fit-pill').textContent = vd ? 'VDOT ' + vd.toFixed(1) : 'No race entered';
+    $('fit-pill').title = vd ? 'From your ' + ($('race-dist').selectedOptions[0] || {}).text + ' in ' + U.fmtClock(S.raceTime) : 'Enter a recent race to unlock the pace models';
+    $('brand-sub').textContent = Meth.METHODS.length + ' methods · ' + Lib.TEMPLATES.length + ' workouts';
+  }
+
+  function setSeg(id, attr, val) {
+    Array.prototype.forEach.call($(id).querySelectorAll('button'), (b) => {
+      b.classList.toggle('on', b.getAttribute('data-' + attr) === String(val));
+    });
+  }
+
+  function renderManualPace() {
+    const rows = zones.keys.map((k) => {
+      const z = zones.zones[k];
+      const m = (S.manualPace || {})[k] || (z.paceRaw ? { fast: Math.round(z.paceRaw[0]), slow: Math.round(z.paceRaw[1]) } : { fast: '', slow: '' });
+      return '<tr><td class="zl" style="border-left-color:' + z.color + '">' + esc(z.short) + '</td>' +
+        '<td><input type="text" class="mono" data-mp="' + k + '" data-end="fast" value="' + (m.fast ? U.fmtPace(m.fast, S.unit, false) : '') + '" placeholder="m:ss"></td>' +
+        '<td><input type="text" class="mono" data-mp="' + k + '" data-end="slow" value="' + (m.slow ? U.fmtPace(m.slow, S.unit, false) : '') + '" placeholder="m:ss"></td></tr>';
+    }).join('');
+    $('manual-pace-editor').innerHTML = '<table class="t"><thead><tr><th>Zone</th><th>Fast /' + (S.unit === 'mi' ? 'mi' : 'km') + '</th><th>Slow</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    Array.prototype.forEach.call($('manual-pace-editor').querySelectorAll('input'), (inp) => {
+      inp.onchange = () => {
+        const k = inp.getAttribute('data-mp'), end = inp.getAttribute('data-end');
+        const sec = U.parseClock(inp.value);
+        S.manualPace = S.manualPace || Z.seedPace(zones);
+        S.manualPace[k] = S.manualPace[k] || { fast: 300, slow: 320 };
+        if (sec) S.manualPace[k][end] = S.unit === 'mi' ? sec / U.MILE * 1000 : sec;
+        render();
+      };
+    });
+  }
+
+  function renderManualHr() {
+    const rows = zones.keys.filter((k) => Z.zoneMeta(k).hr).map((k) => {
+      const z = zones.zones[k];
+      const m = (S.manualHr || {})[k] || (z.hr ? { min: z.hr.min, max: z.hr.max, cap: z.hr.cap || z.hr.max } : { min: '', max: '', cap: '' });
+      return '<tr><td class="zl" style="border-left-color:' + z.color + '">' + esc(z.short) + '</td>' +
+        ['min', 'max', 'cap'].map((e) => '<td><input type="number" data-mh="' + k + '" data-end="' + e + '" value="' + (m[e] || '') + '"></td>').join('') + '</tr>';
+    }).join('');
+    $('manual-hr-editor').innerHTML = '<table class="t"><thead><tr><th>Zone</th><th>Min</th><th>Max</th><th>Cap</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    Array.prototype.forEach.call($('manual-hr-editor').querySelectorAll('input'), (inp) => {
+      inp.onchange = () => {
+        const k = inp.getAttribute('data-mh'), end = inp.getAttribute('data-end');
+        S.manualHr = S.manualHr || Z.seedHr(zones);
+        S.manualHr[k] = S.manualHr[k] || { min: 120, max: 140, cap: 145 };
+        S.manualHr[k][end] = Math.round(Number(inp.value) || 0);
+        render();
+      };
+    });
+  }
+
+  /* ================================================================== *
+   * Plan tab
+   * ================================================================== */
+  function renderPlan() {
+    const sum = plan.summary;
+    const unitLbl = S.unit === 'mi' ? 'mi' : 'km';
+    const conv = (km) => S.unit === 'mi' ? U.round1(km / 1.609344) : km;
+    let h = '';
+
+    h += '<div class="kpis">' +
+      kpi(conv(sum.avgKm) + ' ' + unitLbl, 'Average week') +
+      kpi(U.fmtDuration(sum.avgMin), 'Average time') +
+      kpi(conv(sum.peakKm) + ' ' + unitLbl, 'Biggest week') +
+      kpi(plan.totalWeeks + (plan.totalWeeks === 1 ? ' week' : ' weeks'), plan.mode === 'race' ? 'To race day' : 'Plan length') +
+      kpi(Math.round(sum.tid.easy) + '/' + Math.round(sum.tid.mod) + '/' + Math.round(sum.tid.hard), 'Easy / mod / hard %') +
+      kpi((Meth.TID[sum.shape] || {}).label, 'Resulting shape') +
+      '</div>';
+
+    if (sum.notices.length) {
+      h += '<div class="no-print">' + sum.notices.map((n) => '<div class="notice ' + (n.level === 'warn' ? 'warn' : 'info') + '"><span class="ic">' + (n.level === 'warn' ? '!' : 'i') + '</span><span>' + esc(n.text) + '</span></div>').join('') + '</div>';
+    }
+
+    const m = plan.method;
+    h += '<div class="card"><div class="hd"><div style="flex:1 1 auto;min-width:0"><h3>' + esc(m.name) + '</h3>' +
+      '<div class="small muted">' + esc(m.qualityDays) + ' · ' + m.cycleWeeks + '-week rolling cycle · ' + esc((Meth.TID[m.tid] || {}).label) + '</div></div>' +
+      '<button class="btn sm no-print" data-goto="methods">Read the method →</button></div>' +
+      '<div class="bd"><p style="margin:0">' + esc(m.summary) + '</p>' +
+      (plan.mode === 'race' && plan.race ? '<p class="small muted" style="margin:8px 0 0">Target: <strong>' + esc(plan.race.label) + '</strong> on ' + U.fmtDate(plan.raceISO) + '. Taper begins ' + U.fmtDate(plan.taper.start) + ' (' + plan.taperDays + ' days). ' + esc(Pl.TAPER_EVIDENCE) + '</p>' : '') +
+      '</div></div>';
+
+    plan.weeks.forEach((w) => {
+      const ws = sum.perWeek[w.index];
+      const loadPill = w.load.label ? '<span class="pill ' + (w.load.kind === 'taper' ? 'accent' : 'warn') + '" title="' + esc(w.load.why || '') + '">' + esc(w.load.label) + '</span>' : '';
+      h += '<div class="card"><div class="hd weekhd">' +
+        '<span class="wlabel">Week ' + (w.index + 1) + '</span>' +
+        '<span class="pill">' + esc(w.label) + '</span>' + loadPill +
+        '<span class="spacer"></span>' +
+        '<span class="wdates">' + U.fmtDate(w.startISO, 'short') + ' – ' + U.fmtDate(U.addDays(w.startISO, 6), 'short') + '</span>' +
+        '<span class="pill">' + conv(ws.km) + ' ' + unitLbl + '</span>' +
+        '<span class="pill">' + U.fmtDuration(ws.min) + '</span>' +
+        '<span class="pill">' + ws.quality + ' min quality</span>' +
+        '</div>';
+      if (w.note) h += '<div class="weeknote">' + esc(w.note) + '</div>';
+      h += '<div class="bd tight"><div class="daylist">';
+      w.days.forEach((d) => {
+        h += dayRow(d, w, conv, unitLbl);
+      });
+      h += '</div></div></div>';
+    });
+
+    $('tab-plan').innerHTML = h;
+    bindPlan();
+  }
+
+  function kpi(v, k) { return '<div class="kpi"><div class="v">' + esc(v) + '</div><div class="k">' + esc(k) + '</div></div>'; }
+
+  function dayRow(d, w, conv, unitLbl) {
+    const today = U.todayISO();
+    const isToday = d.iso === today;
+    const past = U.diffDays(d.iso, today) > 0;
+    const cls = (d.role === 'rest' ? ' is-rest' : d.role === 'race' ? ' is-race' : '') + (isToday ? ' is-today' : '') + (past ? ' is-past' : '');
+    let h = '<div class="day' + cls + '">';
+    h += '<div class="dcol"><div class="dw">' + U.DAY_SHORT[d.dow] + (isToday ? ' <span class="pill accent tiny">today</span>' : '') + '</div><div class="dd">' + U.fmtDate(d.iso, 'short') + '</div>' +
+      '<div class="tiny muted" style="margin-top:2px">' + esc(d.role) + '</div></div>';
+    h += '<div>';
+    d.sessions.forEach((s, i) => {
+      const flags = [];
+      if (s.swapped) flags.push('<span class="pill accent">swapped</span>');
+      if (s.edited) flags.push('<span class="pill accent">edited</span>');
+      if (s.substitutedFor) flags.push('<span class="pill warn">flat substitute</span>');
+      if (s.dose) flags.push('<span class="pill ' + doseCls(s.dose.verdict) + '" title="' + esc(s.dose.advice) + '">' + esc(s.dose.verdict) + ' dose</span>');
+      h += '<div class="sessionline" data-week="' + w.index + '" data-iso="' + d.iso + '" data-i="' + i + '">' +
+        (s.when ? '<span class="pill">' + esc(s.when) + '</span>' : '') +
+        '<span class="stitle">' + esc(s.title) + '</span>' +
+        '<span class="smeta">' + esc(s.stimulusLabel) + flags.join('') + '</span></div>';
+      if (s.split && s.totalMin) {
+        const tot = s.split.easy + s.split.mod + s.split.hard || 1;
+        h += '<div class="zbar">' +
+          '<i style="width:' + (s.split.easy / tot * 100) + '%;background:#22c55e"></i>' +
+          '<i style="width:' + (s.split.mod / tot * 100) + '%;background:#f59e0b"></i>' +
+          '<i style="width:' + (s.split.hard / tot * 100) + '%;background:#ef4444"></i></div>';
+      }
+    });
+    if (d.addon) h += '<div class="addon"><strong>Add-on:</strong> ' + esc(d.addon.text) + '</div>';
+    if (d.strength) h += '<div class="addon"><strong>' + esc(d.strength.title) + '</strong> — ' + esc(d.strength.items[0]) + ' …</div>';
+    h += '</div>';
+    const tm = d.sessions.reduce((a, s) => a + (s.totalMin || 0), 0);
+    const tk = d.sessions.reduce((a, s) => a + (s.estKm || 0), 0);
+    h += '<div class="numcol">' + (tm ? '<div class="big">' + tm + ' min</div><div>' + conv(U.round1(tk)) + ' ' + unitLbl + '</div>' : '<div class="muted">—</div>') + '</div>';
+    h += '</div>';
+    return h;
+  }
+
+  function doseCls(v) {
+    return v === 'optimal' ? 'good' : v === 'ok' ? 'good' : v === 'light' ? 'warn' : v === 'low' ? 'warn' : 'bad';
+  }
+
+  function bindPlan() {
+    Array.prototype.forEach.call(document.querySelectorAll('.sessionline'), (el) => {
+      el.onclick = () => openSession(+el.getAttribute('data-week'), el.getAttribute('data-iso'), +el.getAttribute('data-i'));
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-goto]'), (el) => {
+      el.onclick = () => { S.tab = el.getAttribute('data-goto'); render(); };
+    });
+  }
+
+  /* ================================================================== *
+   * Session modal
+   * ================================================================== */
+  function openSession(wi, iso, si) {
+    const w = plan.weeks[wi];
+    const d = w.days.find((x) => x.iso === iso);
+    if (!d) return;
+    const s = d.sessions[si];
+    if (!s) return;
+    modalCtx = { wi, iso, si, key: s.key, templateId: s.id, slotMin: s.slotMin || S.weekdayMin, when: s.when };
+    $('ovl-title').textContent = (s.when ? s.when + ' — ' : '') + s.title;
+    $('ovl-sub').textContent = U.fmtDate(iso) + ' · ' + s.stimulusLabel + (s.family ? ' · ' + s.family : '') + (s.src ? ' · ' + s.src : '');
+    $('ovl-body').innerHTML = sessionBody(s, d, w);
+    $('ovl-revert').style.display = (s.swapped || s.edited) ? '' : 'none';
+    $('ovl').hidden = false;
+    bindModal(s);
+  }
+
+  function sessionBody(s, d, w) {
+    let h = '';
+    if (s.why) h += '<p>' + esc(s.why) + '</p>';
+    if (s.substitutedFor) {
+      h += '<div class="notice info"><span class="ic">i</span><span>The scheduled stimulus (' + esc((Lib.STIMULI[s.substitutedFor] || {}).label || s.substitutedFor) + ') only exists as hill work, and you have hills excluded, so the nearest flat stimulus has been substituted.</span></div>';
+    }
+    if (s.overrun) h += '<div class="notice warn"><span class="ic">!</span><span>This session runs about ' + Math.round(s.overrun) + ' min past the slot you allowed. Lengthen the slot or cut the reps.</span></div>';
+    if (s.autoReps) h += '<div class="notice info"><span class="ic">i</span><span>Rep count adjusted from ' + s.autoReps.from + ' to ' + s.autoReps.to + ' to fit your slot length and your actual paces. Published rep counts come from elite sessions and do not transfer unchanged.</span></div>';
+
+    // structure
+    if (s.segments && s.segments.length) {
+      h += '<h4 style="margin:14px 0 6px">Session structure</h4><div class="tbl-wrap"><table class="t segtbl"><thead><tr>' +
+        '<th class="ph">Phase</th><th>What</th><th class="num">Time</th><th>Pace</th><th>Heart rate</th></tr></thead><tbody>';
+      const recSeen = {};
+      s.segments.forEach((g) => {
+        if (g.phase === 'LBL') { h += '<tr class="lbl"><td colspan="5">' + esc(g.text) + '</td></tr>'; return; }
+        h += '<tr><td><span class="phase ' + g.phase + '">' + g.phase + '</span></td>' +
+          '<td style="border-left:3px solid ' + g.color + ';padding-left:8px">' + esc(g.text) +
+          (g.note ? '<div class="recnote">' + esc(g.note) + '</div>' : '') +
+          (g.rec ? '<div class="recnote"><strong>' + g.rec.icon + ' ' + esc(g.rec.label) + '</strong>' +
+            (recSeen[g.rec.code] ? '' : (recSeen[g.rec.code] = 1, ' — ' + esc(g.rec.allow))) + '</div>' : '') +
+          '</td>' +
+          '<td class="num">' + Lib.fmtMin(g.min) + '</td>' +
+          '<td class="mono small">' + esc(g.pace) + '</td>' +
+          '<td class="small">' + esc(g.hr) + '</td></tr>';
+      });
+      h += '</tbody></table></div>';
+      h += '<div class="small muted" style="margin-top:6px">Total ' + s.totalMin + ' min · about ' +
+        (S.unit === 'mi' ? U.round1(s.estKm / 1.609344) + ' mi' : s.estKm + ' km') +
+        (s.quality ? ' · ' + s.quality + ' min of quality' : '') + '.</div>';
+    }
+
+    // recovery modality explanations
+    if (s.recoveryModes && s.recoveryModes.length) {
+      h += '<h4 style="margin:16px 0 6px">Recovery between reps — and why</h4>';
+      h += '<div class="altlist">' + s.recoveryModes.map((m) => '<div class="alt"><div><div class="at">' + m.icon + ' ' + esc(m.label) + '</div><div class="aw">' + esc(m.allow) + '</div><div class="am2">' + esc(m.why) + '</div></div></div>').join('') + '</div>';
+    }
+
+    // dose
+    if (s.dose) {
+      const dz = s.dose;
+      const max = Math.max(dz.band[2] * 1.3, dz.value * 1.1);
+      const bl = dz.band[0] / max * 100, bw = (dz.band[2] - dz.band[0]) / max * 100, op = dz.band[1] / max * 100, mk = Math.min(99, dz.value / max * 100);
+      h += '<h4 style="margin:16px 0 6px">Is the dose enough?</h4><div class="dose">' +
+        '<div><span class="pill ' + doseCls(dz.verdict) + '">' + esc(dz.verdict) + '</span> <strong>' + dz.value + ' ' + esc(dz.unit) + '</strong> ' +
+        '<span class="muted small">· effective range ' + dz.band[0] + '–' + dz.band[2] + ', optimum ' + dz.band[1] + '</span></div>' +
+        '<div class="meter"><div class="band" style="left:' + bl + '%;width:' + bw + '%"></div><div class="opt" style="left:' + op + '%"></div><div class="mark" style="left:' + mk + '%"></div>' +
+        '<div class="scale"><span>0</span><span>' + Math.round(max) + '</span></div></div>' +
+        '<div class="small">' + esc(dz.advice) + '</div>' +
+        '<div class="small muted" style="margin-top:6px">' + esc(dz.why) + '</div>' +
+        (dz.scaled ? '<div class="tiny muted" style="margin-top:4px">Range scaled to your ' + s.slotMin + '-minute slot.</div>' : '') +
+        '</div>';
+    }
+
+    // rep editor
+    const bounds = s.bounds || {};
+    const keys = Object.keys(bounds).filter((k) => bounds[k] && bounds[k].min != null && bounds[k].max != null && bounds[k].max > bounds[k].min);
+    if (keys.length) {
+      h += '<h4 style="margin:16px 0 6px">Adjust the session</h4><div class="card" style="margin:0"><div class="bd">';
+      keys.forEach((k) => {
+        const b = bounds[k];
+        const v = s.params[k];
+        h += '<label class="fld"><span class="lbl">' + esc(b.label) + ' — <span class="mono" id="val-' + k + '">' + v + '</span> ' + esc(b.unit || '') +
+          ' <span class="muted">(' + b.min + '–' + b.max + ')</span></span>' +
+          '<input type="range" data-param="' + k + '" min="' + b.min + '" max="' + b.max + '" step="' + (b.step || 1) + '" value="' + v + '"></label>';
+      });
+      h += '<div class="small muted">Changing these updates the dose check immediately. Alternatives below always carry the same stimulus, so swapping never changes what the session trains.</div>';
+      h += '</div></div>';
+    }
+
+    // alternatives
+    const alts = Lib.alternatives(s.id, { zones: zones.zones, unit: S.unit, slotMin: modalCtx.slotMin }, { excludeHills: S.excludeHills });
+    if (alts.length) {
+      h += '<h4 style="margin:16px 0 6px">Alternatives — same stimulus (' + esc(s.stimulusLabel) + ')</h4>';
+      h += '<div class="altlist">' + alts.map((a) => {
+        const b = a.built;
+        return '<div class="alt"><div style="flex:1 1 auto;min-width:0">' +
+          '<div class="at">' + esc(a.template.title) + '</div>' +
+          '<div class="aw">' + esc(a.template.why) + '</div>' +
+          '<div class="am2"><span class="pill">' + b.totalMin + ' min</span>' +
+          (b.quality ? '<span class="pill">' + b.quality + ' min quality</span>' : '') +
+          (b.dose ? '<span class="pill ' + doseCls(b.dose.verdict) + '">' + esc(b.dose.verdict) + '</span>' : '') +
+          '<span class="pill">' + esc(a.template.terrain || 'any') + '</span>' +
+          '<span class="muted">' + esc(a.template.src) + '</span></div></div>' +
+          '<button class="btn sm" data-swap="' + a.template.id + '">Use this</button></div>';
+      }).join('') + '</div>';
+    }
+
+    if (d.strength) {
+      h += '<h4 style="margin:16px 0 6px">' + esc(d.strength.title) + '</h4><ul class="small" style="margin:0 0 6px;padding-left:20px">' +
+        d.strength.items.map((i) => '<li>' + esc(i) + '</li>').join('') + '</ul><div class="small muted">' + esc(d.strength.why) + '</div>';
+    }
+    return h;
+  }
+
+  function bindModal(s) {
+    Array.prototype.forEach.call($('ovl-body').querySelectorAll('[data-param]'), (inp) => {
+      inp.oninput = () => { const k = inp.getAttribute('data-param'); const el = $('val-' + k); if (el) el.textContent = inp.value; };
+      inp.onchange = () => {
+        const k = inp.getAttribute('data-param');
+        const cur = S.overrides[modalCtx.key] || {};
+        const params = Object.assign({}, cur.params || s.params, {});
+        params[k] = Number(inp.value);
+        S.overrides[modalCtx.key] = { templateId: cur.templateId || (s.swapped ? s.id : null), params };
+        rerenderModal();
+      };
+    });
+    Array.prototype.forEach.call($('ovl-body').querySelectorAll('[data-swap]'), (btn) => {
+      btn.onclick = () => {
+        S.overrides[modalCtx.key] = { templateId: btn.getAttribute('data-swap'), params: null };
+        rerenderModal();
+      };
+    });
+  }
+
+  function rerenderModal() {
+    save();
+    recompute();
+    renderActiveTab();
+    const w = plan.weeks[modalCtx.wi];
+    const d = w.days.find((x) => x.iso === modalCtx.iso);
+    const s = d && d.sessions[modalCtx.si];
+    if (!s) { $('ovl').hidden = true; return; }
+    modalCtx.templateId = s.id;
+    $('ovl-title').textContent = (s.when ? s.when + ' — ' : '') + s.title;
+    $('ovl-sub').textContent = U.fmtDate(modalCtx.iso) + ' · ' + s.stimulusLabel + (s.src ? ' · ' + s.src : '');
+    $('ovl-body').innerHTML = sessionBody(s, d, w);
+    $('ovl-revert').style.display = (s.swapped || s.edited) ? '' : 'none';
+    bindModal(s);
+  }
+
+  /* ================================================================== *
+   * Zones tab
+   * ================================================================== */
+  function renderZones() {
+    const un = S.unit;
+    let h = '';
+
+    if (!zones.raceOk && S.paceSource !== 'manual') {
+      h += '<div class="notice warn"><span class="ic">!</span><span>Enter a recent race result in the sidebar to populate the pace models, or set the pace source to manual.</span></div>';
+    }
+
+    // active zones
+    h += '<div class="card"><div class="hd"><div style="flex:1"><h3>Your training zones</h3>' +
+      '<div class="small muted">Paces from <strong>' + esc(zones.paceLabel) + '</strong> · heart rate from <strong>' + esc(zones.hrLabel) + '</strong> · ' + esc(zones.weather.label) + '</div></div></div>' +
+      '<div class="bd tight"><div class="tbl-wrap"><table class="t"><thead><tr>' +
+      '<th>Zone</th><th>Pace /' + (un === 'mi' ? 'mi' : 'km') + '</th><th>Heart rate</th><th>Blood lactate</th><th>What it trains</th></tr></thead><tbody>';
+    zones.keys.forEach((k) => {
+      const z = zones.zones[k];
+      const hrCell = z.hr
+        ? U.fmtHrRange(z.hr, true) + (z.hr.srcZone ? '<div class="tiny muted">' + esc(z.hr.srcZone) + (z.hr.srcPct ? ' · ' + esc(z.hr.srcPct) : '') + '</div>' : '') +
+          (z.hr.wide ? '<div class="tiny" style="color:var(--warn)">This system does not resolve the zone finely — the suggested band is narrower.</div>' : '')
+        : '<span class="muted">not heart-rate driven</span>';
+      h += '<tr><td class="zl" style="border-left-color:' + z.color + '"><strong>' + esc(z.label) + '</strong>' +
+        (z.nativeIn.length ? '<div class="tiny muted">native in: ' + esc(z.nativeIn.join(', ')) + '</div>' : '<div class="tiny muted">derived</div>') + '</td>' +
+        '<td class="num">' + esc(U.fmtPaceRange(z.pace, un, false)) + '</td>' +
+        '<td class="small">' + hrCell + '</td>' +
+        '<td class="small muted">' + esc(z.lactate || '') + '</td>' +
+        '<td class="small">' + esc(z.role) + (z.suggestNote && zones.paceSource === 'suggested' ? '<div class="tiny muted" style="margin-top:3px">' + esc(z.suggestNote) + '</div>' : '') + '</td></tr>';
+    });
+    h += '</tbody></table></div></div></div>';
+
+    // model comparison
+    if (zones.raceOk) {
+      h += '<div class="card"><div class="hd"><div style="flex:1"><h3>Every pace model side by side</h3>' +
+        '<div class="small muted">Switch the pace source in the sidebar to use any column. Sub-threshold tiers are each model’s own threshold speed times a fixed fraction, so no model is ever asked to produce a number it does not define.</div></div></div>' +
+        '<div class="bd tight"><div class="tbl-wrap"><table class="t"><thead><tr><th>Zone</th>' +
+        zones.paceSets.models.map((m) => '<th class="num">' + esc(m.short) + '</th>').join('') +
+        '<th class="num">Average</th><th class="num">Suggested</th></tr></thead><tbody>';
+      zones.keys.forEach((k) => {
+        const z = zones.zones[k];
+        h += '<tr><td class="zl" style="border-left-color:' + z.color + '">' + esc(z.label) + '</td>' +
+          zones.paceSets.models.map((m) => {
+            const v = m.zones[k];
+            const nat = m.native && m.native[k];
+            return '<td class="num"' + (nat ? ' title="published by this model"' : ' title="derived from this model’s own anchors"') + '>' +
+              (v ? esc(U.fmtPaceRange(v, un, false)) + (nat ? '' : '<span class="muted">*</span>') : '<span class="muted">–</span>') + '</td>';
+          }).join('') +
+          '<td class="num">' + (zones.paceSets.average[k] ? esc(U.fmtPaceRange(zones.paceSets.average[k], un, false)) : '–') + '</td>' +
+          '<td class="num"><strong>' + (zones.paceSets.suggested[k] ? esc(U.fmtPaceRange(zones.paceSets.suggested[k], un, false)) : '–') + '</strong></td></tr>';
+      });
+      h += '</tbody></table></div></div>' +
+        '<div class="bd small muted" style="padding-top:8px">* derived rather than published by that calculator. Spread between models is normal: it reflects genuine disagreement about how performance scales with distance, not an error.</div></div>';
+
+      // model metrics
+      h += '<div class="card"><div class="hd"><h3>Model fitness metrics</h3></div><div class="bd tight"><div class="tbl-wrap"><table class="t"><thead><tr>' +
+        '<th>Model</th><th class="num">Threshold</th><th class="num">CV</th><th class="num">vVO₂max</th><th class="num">Critical speed</th><th class="num">D′</th><th>How this app computes it</th></tr></thead><tbody>';
+      zones.paceSets.models.forEach((m) => {
+        const mm = m.metrics;
+        h += '<tr><td><strong>' + esc(m.name) + '</strong></td>' +
+          '<td class="num">' + esc(U.fmtPace(mm.lt, un, false)) + '</td>' +
+          '<td class="num">' + esc(U.fmtPace(mm.cv, un, false)) + '</td>' +
+          '<td class="num">' + esc(U.fmtPace(mm.vvo2, un, false)) + '</td>' +
+          '<td class="num">' + esc(U.fmtSpeed(mm.cs)) + '</td>' +
+          '<td class="num">' + (mm.dprime != null && isFinite(mm.dprime) ? Math.round(mm.dprime) + ' m' : '–') + '</td>' +
+          '<td class="small muted">' + esc(m.how || '') + '</td></tr>';
+      });
+      h += '</tbody></table></div></div></div>';
+
+      // race equivalents
+      const dists = zones.computed.dists;
+      h += '<div class="card"><div class="hd"><h3>Equivalent race performances</h3></div><div class="bd tight"><div class="tbl-wrap"><table class="t"><thead><tr><th>Distance</th>' +
+        zones.paceSets.models.filter((m) => zones.computed.results[m.id].races).map((m) => '<th class="num">' + esc(m.short) + '</th>').join('') +
+        '<th class="num">Average</th></tr></thead><tbody>';
+      dists.forEach((dd) => {
+        const row = zones.computed.overall.races.find((r) => r.k === dd.k);
+        h += '<tr><td>' + esc(dd.label) + '</td>' +
+          zones.paceSets.models.filter((m) => zones.computed.results[m.id].races).map((m) => '<td class="num">' + esc(U.fmtClock(row.values[m.id])) + '</td>').join('') +
+          '<td class="num"><strong>' + esc(U.fmtClock(row.stat ? row.stat.avg : null)) + '</strong></td></tr>';
+      });
+      h += '</tbody></table></div></div></div>';
+    }
+
+    // HR systems
+    h += '<div class="card"><div class="hd"><div style="flex:1"><h3>Published heart-rate systems</h3>' +
+      '<div class="small muted">All six systems computed from your LTHR of ' + zones.lthr + ' bpm. The mapping column shows which of each system’s zones this app uses for each training zone when you select it as the source.</div></div></div>' +
+      '<div class="bd tight"><div class="tbl-wrap"><table class="t"><thead><tr><th>System</th><th>Zone</th><th class="num">% LTHR</th><th class="num">bpm</th><th>Used for</th></tr></thead><tbody>';
+    zones.hrSets.systems.forEach((sy) => {
+      const rev = {};
+      Object.keys(Z.HR_MAP[sy.id] || {}).forEach((k) => {
+        const idx = Z.HR_MAP[sy.id][k];
+        (Array.isArray(idx) ? idx : [idx]).forEach((i) => { (rev[i] = rev[i] || []).push(Z.zoneMeta(k).short); });
+      });
+      h += '<tr class="grp"><td colspan="5">' + esc(sy.name) + ' — ' + esc(sy.src) + '</td></tr>';
+      sy.zones.forEach((z, i) => {
+        h += '<tr><td class="muted small">' + (i === 0 ? esc(sy.name) : '') + '</td><td>' + esc(z.name) + '</td>' +
+          '<td class="num">' + esc(z.pctLabel) + '</td><td class="num">' + esc(z.bpmLabel) + '</td>' +
+          '<td class="small muted">' + esc((rev[i] || []).join(', ')) + '</td></tr>';
+      });
+    });
+    h += '</tbody></table></div></div></div>';
+
+    // suggested bands table
+    h += '<div class="card"><div class="hd"><h3>Suggested %LTHR bands</h3></div><div class="bd tight"><div class="tbl-wrap"><table class="t"><thead><tr>' +
+      '<th>Zone</th><th class="num">% LTHR</th><th class="num">bpm</th><th class="num">Drift cap</th><th>Note</th></tr></thead><tbody>';
+    Z.ZONE_META.forEach((zm) => {
+      if (!zm.hr) {
+        h += '<tr><td>' + esc(zm.label) + '</td><td colspan="3" class="muted small">not heart-rate driven</td><td class="small muted">' + esc(zm.role) + '</td></tr>';
+        return;
+      }
+      const sg = zones.hrSets.suggested[zm.key];
+      h += '<tr><td class="zl" style="border-left-color:' + zm.color + '">' + esc(zm.label) + '</td>' +
+        '<td class="num">' + Math.round(zm.hr[0] * 100) + '–' + Math.round(zm.hr[1] * 100) + '%</td>' +
+        '<td class="num">' + sg.min + '–' + sg.max + '</td><td class="num">' + sg.cap + '</td>' +
+        '<td class="small muted">' + esc(zm.lactate) + '</td></tr>';
+    });
+    h += '</tbody></table></div></div><div class="bd small muted" style="padding-top:8px">The drift cap is the number not to exceed late in a session, when heart rate rises at constant pace. Crossing it means the session has changed intensity even though the watch pace has not.</div></div>';
+
+    $('tab-zones').innerHTML = h;
+  }
+
+  /* ================================================================== *
+   * Methods tab
+   * ================================================================== */
+  function renderMethods() {
+    let h = '<div class="card"><div class="bd"><h3>All ' + Meth.METHODS.length + ' methods</h3>' +
+      '<p class="small muted" style="margin:6px 0 0">Every method here is a rolling microcycle rather than a periodised block, so the plan repeats indefinitely and you stay close to race-ready the whole time. Click a method to select it. Research notes are given so you can judge the evidence yourself — some of these models are far better supported than others, and that is said where it matters.</p></div></div>';
+
+    Meth.FAMILIES.forEach((fam) => {
+      h += '<h3 style="margin:18px 0 8px">' + esc(fam) + '</h3>';
+      Meth.METHODS.filter((m) => m.family === fam).forEach((m) => {
+        const on = m.id === S.methodId;
+        h += '<div class="mdetail"' + (on ? ' style="border-color:var(--accent)"' : '') + '>' +
+          '<div class="mhd"><div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap">' +
+          '<div style="flex:1 1 auto;min-width:200px"><h3>' + esc(m.name) + '</h3>' +
+          '<div class="mm small muted" style="margin-top:3px">' + esc(m.tag) + ' · ' + esc((Meth.TID[m.tid] || {}).label) + ' · ' + m.cycleWeeks + '-week cycle · ' + esc(m.qualityDays) + '</div></div>' +
+          '<button class="btn ' + (on ? '' : 'primary') + ' sm" data-pick="' + m.id + '"' + (on ? ' disabled' : '') + '>' + (on ? 'Selected' : 'Use this method') + '</button>' +
+          '</div></div><div class="mbd">' +
+          '<p>' + esc(m.summary) + '</p>' +
+          '<dl class="deflist">' +
+          '<dt>Best for</dt><dd>' + esc(m.bestFor) + '</dd>' +
+          '<dt>Why it works</dt><dd>' + esc(m.why) + '</dd>' +
+          '<dt>Research</dt><dd>' + esc(m.research) + '</dd>' +
+          (m.caution ? '<dt style="color:var(--warn)">Caution</dt><dd style="color:var(--warn)">' + esc(m.caution) + '</dd>' : '') +
+          '<dt>Intensity shape</dt><dd>' + esc((Meth.TID[m.tid] || {}).desc) + '</dd>' +
+          (m.variants ? '<dt>Variants</dt><dd>' + m.variants.map((v) => '<strong>' + esc(v.name) + '</strong> — ' + esc(v.note)).join('<br>') + '</dd>' : '') +
+          '</dl>' +
+          '<h4 style="margin:14px 0 6px">The ' + m.cycleWeeks + '-week cycle</h4><div class="tbl-wrap"><table class="t"><thead><tr><th>Week</th><th>Quality sessions</th><th>Long run</th><th>Other days</th><th>Note</th></tr></thead><tbody>';
+        for (let i = 0; i < m.cycleWeeks; i++) {
+          const p = m.patternFor(i, { variant: on ? S.variant : (m.variants ? m.variants[0].id : null) });
+          const qt = (p.q || []).map((q) => typeof q === 'object'
+            ? 'Double: ' + stimLabel(q.am) + ' + ' + stimLabel(q.pm)
+            : stimLabel(q)).join(', ') || '—';
+          h += '<tr><td><strong>' + esc(p.label) + '</strong></td><td class="small">' + esc(qt) + '</td>' +
+            '<td class="small">' + esc(stimLabel(p.long)) + '</td>' +
+            '<td class="small">' + esc(stimLabel(p.easy)) + '</td>' +
+            '<td class="small muted">' + esc(p.note || '') + '</td></tr>';
+        }
+        h += '</tbody></table></div></div></div>';
+      });
+    });
+    $('tab-methods').innerHTML = h;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-pick]'), (b) => {
+      b.onclick = () => {
+        S.methodId = b.getAttribute('data-pick');
+        const m = Meth.get(S.methodId);
+        S.variant = m.variants ? m.variants[0].id : null;
+        S.overrides = {};
+        S.tab = 'plan';
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+    });
+  }
+
+  function stimLabel(s) {
+    if (!s) return '—';
+    if (Lib.STIMULI[s]) return Lib.STIMULI[s].label;
+    if (Lib.BY_ID[s]) return Lib.BY_ID[s].title;
+    return s;
+  }
+
+  /* ================================================================== *
+   * Workouts tab
+   * ================================================================== */
+  function renderWorkouts() {
+    const ctx = { zones: zones.zones, unit: S.unit, slotMin: S.weekdayMin };
+    const longCtx = { zones: zones.zones, unit: S.unit, slotMin: S.longMin };
+    let h = '<div class="card"><div class="bd"><h3>' + Lib.TEMPLATES.length + ' workouts across ' + Object.keys(Lib.BY_STIM).length + ' stimuli</h3>' +
+      '<p class="small muted" style="margin:6px 0 0">Workouts are grouped by stimulus. Everything inside a group is interchangeable: when you swap a session in the plan, only workouts from the same group are offered, so the swap changes how the session feels but not what it trains. Durations and paces below use your current zones and slot lengths.</p></div></div>';
+
+    const order = Object.keys(Lib.STIMULI).filter((k) => Lib.BY_STIM[k]);
+    order.forEach((stim) => {
+      const st = Lib.STIMULI[stim];
+      const pool = Lib.BY_STIM[stim];
+      const isLong = /^long|maf_aerobic/.test(stim);
+      h += '<div class="card"><div class="hd"><div style="flex:1 1 auto;min-width:0"><h3>' + esc(st.label) + '</h3>' +
+        '<div class="small muted">' + esc(st.family) + ' · ' + pool.length + ' interchangeable workouts' +
+        (st.band ? ' · effective dose ' + st.band[0] + '–' + st.band[2] + ' ' + esc(st.unit) + ', optimum ' + st.band[1] : '') + '</div></div></div>' +
+        '<div class="bd"><p class="small" style="margin:0 0 10px">' + esc(st.why) + '</p>' +
+        '<div class="tbl-wrap"><table class="t"><thead><tr><th>Workout</th><th class="num">Total</th><th class="num">Quality</th><th>Dose</th><th>Recovery</th><th>Terrain</th><th>Source</th></tr></thead><tbody>';
+      pool.forEach((t) => {
+        const b = Lib.build(t.id, isLong ? longCtx : ctx);
+        h += '<tr><td><strong>' + esc(t.title) + '</strong><div class="tiny muted">' + esc(t.why) + '</div></td>' +
+          '<td class="num">' + (b.totalMin || '—') + '</td>' +
+          '<td class="num">' + (b.quality ? b.quality : (b.strideCount ? b.strideCount + '×' : '—')) + '</td>' +
+          '<td class="small">' + (b.dose ? '<span class="pill ' + doseCls(b.dose.verdict) + '">' + esc(b.dose.verdict) + '</span> ' + b.dose.value + ' ' + esc(b.dose.unit) : '<span class="muted">n/a</span>') + '</td>' +
+          '<td class="small">' + ((b.recoveryModes || []).map((m) => m.icon + ' ' + esc(m.label)).join('<br>') || '<span class="muted">—</span>') + '</td>' +
+          '<td class="small">' + esc(t.terrain || 'any') + '</td>' +
+          '<td class="small muted">' + esc(t.src) + '</td></tr>';
+      });
+      h += '</tbody></table></div></div></div>';
+    });
+
+    // recovery modality reference
+    h += '<div class="card"><div class="hd"><div><h3>Recovery modalities</h3><div class="small muted">Every recovery in every session states which of these applies, and why.</div></div></div><div class="bd tight"><div class="tbl-wrap"><table class="t"><thead><tr><th>Modality</th><th>What is allowed</th><th>Why that one</th></tr></thead><tbody>';
+    Object.keys(Lib.RECOVERY_MODES).forEach((k) => {
+      const m = Lib.RECOVERY_MODES[k];
+      h += '<tr><td><strong>' + m.icon + ' ' + esc(m.label) + '</strong></td><td class="small">' + esc(m.allow) + '</td><td class="small muted">' + esc(m.why) + '</td></tr>';
+    });
+    h += '</tbody></table></div></div></div>';
+
+    // strength
+    h += '<div class="card"><div class="hd"><h3>Strength &amp; support work</h3></div><div class="bd">';
+    Object.keys(Lib.STRENGTH).forEach((k) => {
+      const st = Lib.STRENGTH[k];
+      h += '<h4 style="margin:10px 0 4px">' + esc(st.title) + '</h4><ul class="small" style="margin:0 0 4px;padding-left:20px">' +
+        st.items.map((i) => '<li>' + esc(i) + '</li>').join('') + '</ul><div class="small muted" style="margin-bottom:10px">' + esc(st.why) + '</div>';
+    });
+    h += '</div></div>';
+
+    $('tab-workouts').innerHTML = h;
+  }
+
+  /* ================================================================== *
+   * Analytics tab
+   * ================================================================== */
+  function renderAnalytics() {
+    const pw = plan.summary.perWeek;
+    const conv = (km) => S.unit === 'mi' ? km / 1.609344 : km;
+    const unitLbl = S.unit === 'mi' ? 'mi' : 'km';
+    let h = '';
+
+    // volume chart
+    const W = 980, H = 220, pad = { l: 44, r: 12, t: 12, b: 34 };
+    const maxKm = Math.max.apply(null, pw.map((w) => conv(w.km))) * 1.12 || 1;
+    const bw = (W - pad.l - pad.r) / pw.length;
+    let bars = '', axis = '';
+    pw.forEach((w, i) => {
+      const x = pad.l + i * bw;
+      const tot = w.split.easy + w.split.mod + w.split.hard || 1;
+      const hgt = (H - pad.t - pad.b) * (conv(w.km) / maxKm);
+      const y0 = H - pad.b;
+      let acc = 0;
+      [['easy', '#22c55e'], ['mod', '#f59e0b'], ['hard', '#ef4444']].forEach((p) => {
+        const seg = hgt * (w.split[p[0]] / tot);
+        bars += '<rect x="' + (x + bw * 0.14) + '" y="' + (y0 - acc - seg) + '" width="' + (bw * 0.72) + '" height="' + Math.max(0, seg) + '" fill="' + p[1] + '" opacity="' + (w.load.kind === 'taper' ? 0.55 : w.load.kind === 'deload' ? 0.7 : 1) + '"/>';
+        acc += seg;
+      });
+      if (pw.length <= 26 || i % 2 === 0) {
+        axis += '<text x="' + (x + bw / 2) + '" y="' + (H - pad.b + 14) + '" font-size="10" text-anchor="middle" fill="currentColor" opacity=".55">' + (i + 1) + '</text>';
+      }
+      if (w.load.kind !== 'normal') {
+        axis += '<text x="' + (x + bw / 2) + '" y="' + (H - pad.b + 26) + '" font-size="8.5" text-anchor="middle" fill="currentColor" opacity=".45">' + (w.load.kind === 'taper' ? 'T' : 'D') + '</text>';
+      }
+    });
+    for (let g = 0; g <= 4; g++) {
+      const v = maxKm * g / 4;
+      const y = H - pad.b - (H - pad.t - pad.b) * (g / 4);
+      axis += '<line x1="' + pad.l + '" x2="' + (W - pad.r) + '" y1="' + y + '" y2="' + y + '" stroke="currentColor" opacity=".1"/>' +
+        '<text x="' + (pad.l - 6) + '" y="' + (y + 3) + '" font-size="10" text-anchor="end" fill="currentColor" opacity=".55">' + Math.round(v) + '</text>';
+    }
+    h += '<div class="card"><div class="hd"><div><h3>Weekly volume and intensity split</h3><div class="small muted">Bars are ' + unitLbl + ' per week, stacked by the share of minutes in each intensity band. T marks a taper week, D a deload.</div></div></div>' +
+      '<div class="bd"><svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet">' + axis + bars + '</svg>' +
+      '<div class="legend"><span><i style="background:#22c55e"></i>Easy (recovery + easy)</span><span><i style="background:#f59e0b"></i>Moderate (steady → sub-threshold)</span><span><i style="background:#ef4444"></i>Hard (threshold and above)</span></div></div></div>';
+
+    // TID
+    const tid = plan.summary.tid;
+    h += '<div class="card"><div class="hd"><div><h3>Training-intensity distribution</h3><div class="small muted">Share of running minutes over the whole plan. This method is described as <strong>' + esc((Meth.TID[plan.summary.declaredTid] || {}).label) + '</strong>; your settings produce a <strong>' + esc((Meth.TID[plan.summary.shape] || {}).label.toLowerCase()) + '</strong> shape.</div></div></div><div class="bd">' +
+      '<div class="zbar" style="height:26px;max-width:none;border-radius:8px">' +
+      '<i style="width:' + tid.easy + '%;background:#22c55e"></i><i style="width:' + tid.mod + '%;background:#f59e0b"></i><i style="width:' + tid.hard + '%;background:#ef4444"></i></div>' +
+      '<div class="legend"><span><i style="background:#22c55e"></i>Easy ' + tid.easy.toFixed(1) + '%</span><span><i style="background:#f59e0b"></i>Moderate ' + tid.mod.toFixed(1) + '%</span><span><i style="background:#ef4444"></i>Hard ' + tid.hard.toFixed(1) + '%</span></div>' +
+      '<p class="small muted" style="margin:10px 0 0">Worth keeping in perspective: the 2025 individual-participant network meta-analysis of 13 studies and 348 athletes found no significant difference in VO₂max or time-trial improvement between polarized and pyramidal distributions. The shape matters less than doing the easy running easily and the hard running at the right intensity.</p>' +
+      '</div></div>';
+
+    // dose audit
+    const doses = [];
+    plan.weeks.forEach((w) => w.days.forEach((d) => d.sessions.forEach((s) => { if (s.dose) doses.push({ w: w.index + 1, iso: d.iso, s }); })));
+    const counts = {};
+    doses.forEach((x) => { counts[x.s.dose.verdict] = (counts[x.s.dose.verdict] || 0) + 1; });
+    const flagged = doses.filter((x) => x.s.dose.verdict === 'low' || x.s.dose.verdict === 'high');
+    h += '<div class="card"><div class="hd"><div style="flex:1"><h3>Dose audit</h3><div class="small muted">Every session checked against the effective dose range for its stimulus.</div></div>' +
+      Object.keys(counts).map((k) => '<span class="pill ' + doseCls(k) + '">' + counts[k] + ' ' + esc(k) + '</span>').join('') + '</div><div class="bd">';
+    if (!flagged.length) h += '<p class="small" style="margin:0">Every session in the plan sits inside its effective dose range for your current paces and slot lengths.</p>';
+    else {
+      h += '<div class="tbl-wrap"><table class="t"><thead><tr><th>Week</th><th>Date</th><th>Session</th><th>Dose</th><th>What to change</th></tr></thead><tbody>' +
+        flagged.map((x) => '<tr><td>' + x.w + '</td><td>' + U.fmtDate(x.iso, 'short') + '</td><td>' + esc(x.s.title) + '</td>' +
+          '<td class="small"><span class="pill ' + doseCls(x.s.dose.verdict) + '">' + esc(x.s.dose.verdict) + '</span> ' + x.s.dose.value + ' ' + esc(x.s.dose.unit) + '</td>' +
+          '<td class="small">' + esc(x.s.dose.advice) + '</td></tr>').join('') + '</tbody></table></div>';
+    }
+    h += '</div></div>';
+
+    // stimulus frequency
+    const freq = {};
+    plan.weeks.forEach((w) => w.days.forEach((d) => d.sessions.forEach((s) => { if (s.stim && s.stim !== 'rest') freq[s.stim] = (freq[s.stim] || 0) + 1; })));
+    const sorted = Object.keys(freq).sort((a, b) => freq[b] - freq[a]);
+    const maxF = freq[sorted[0]] || 1;
+    h += '<div class="card"><div class="hd"><div><h3>Which stimuli the plan actually delivers</h3><div class="small muted">Session counts over ' + plan.totalWeeks + ' weeks. Use this to check nothing you care about has disappeared.</div></div></div><div class="bd tight"><div class="tbl-wrap"><table class="t"><thead><tr><th>Stimulus</th><th>Family</th><th class="num">Sessions</th><th class="num">Per week</th><th style="width:30%">Share</th></tr></thead><tbody>' +
+      sorted.map((k) => {
+        const st = Lib.STIMULI[k] || {};
+        return '<tr><td>' + esc(st.label || k) + '</td><td class="small muted">' + esc(st.family || '') + '</td>' +
+          '<td class="num">' + freq[k] + '</td><td class="num">' + (freq[k] / plan.totalWeeks).toFixed(1) + '</td>' +
+          '<td><div class="zbar" style="max-width:none"><i style="width:' + (freq[k] / maxF * 100) + '%;background:var(--accent)"></i></div></td></tr>';
+      }).join('') + '</tbody></table></div></div></div>';
+
+    // weekly table
+    h += '<div class="card"><div class="hd"><h3>Week by week</h3></div><div class="bd tight"><div class="tbl-wrap"><table class="t"><thead><tr>' +
+      '<th>Week</th><th>Starting</th><th>Cycle</th><th>Load</th><th class="num">' + unitLbl + '</th><th class="num">Time</th><th class="num">Runs</th><th class="num">Quality min</th><th class="num">Easy %</th><th class="num">Mod %</th><th class="num">Hard %</th></tr></thead><tbody>' +
+      pw.map((w) => '<tr><td>' + (w.index + 1) + '</td><td>' + U.fmtDate(w.startISO, 'short') + '</td><td class="small">' + esc(w.label) + '</td>' +
+        '<td class="small">' + (w.load.label ? '<span class="pill ' + (w.load.kind === 'taper' ? 'accent' : 'warn') + '">' + esc(w.load.label) + '</span>' : '<span class="muted">full</span>') + '</td>' +
+        '<td class="num">' + U.round1(conv(w.km)) + '</td><td class="num">' + U.fmtDuration(w.min) + '</td><td class="num">' + w.sessions + '</td>' +
+        '<td class="num">' + w.quality + '</td><td class="num">' + w.pct.easy.toFixed(0) + '</td><td class="num">' + w.pct.mod.toFixed(0) + '</td><td class="num">' + w.pct.hard.toFixed(0) + '</td></tr>').join('') +
+      '</tbody></table></div></div></div>';
+
+    $('tab-analytics').innerHTML = h;
+  }
+
+  /* ================================================================== *
+   * About tab
+   * ================================================================== */
+  function renderAbout() {
+    $('tab-about').innerHTML =
+      '<div class="card"><div class="bd">' +
+      '<h3>What this is</h3>' +
+      '<p>A training-plan generator for runners who do not periodise — who want to train week in, week out and be reasonably ready to race whenever a race appears. It holds ' + Meth.METHODS.length + ' documented training methods, ' + Lib.TEMPLATES.length + ' interchangeable workouts, seven race-pace models and six heart-rate systems.</p>' +
+      '<h4 style="margin:16px 0 6px">How the zones are built</h4>' +
+      '<p class="small">Enter one recent race and the app runs it through seven independent calculators. For each of them it derives the same twelve training zones, taking each model’s own published values where it has them and deriving the rest from that model’s own anchors — never from another model’s. The three sub-threshold tiers are set as fixed fractions of each model’s threshold speed, following the 2.0–3.5 mmol lactate ladder of the Norwegian model, so they can never cross that model’s own LT2. You can then train from any single model, from the average of all of them, from a curated "suggested" set that picks the calculator built for each zone, or from your own numbers.</p>' +
+      '<p class="small">Heart-rate zones work the same way: each training zone is mapped onto the published zones of whichever system you select, so you can see exactly which Friel or COROS or Garmin zone the app is asking you to sit in — and where a system is too coarse to resolve a zone, it says so.</p>' +
+      '<h4 style="margin:16px 0 6px">Verification</h4>' +
+      '<p class="small">The VDOT, Tinman, Hansons and 80/20 models are direct ports of the published formulas and were verified against their official calculators. McMillan calculates server-side, so it is reproduced by interpolating between seventeen reference results sampled from the official calculator (5 km 12:30 to 50:00); it typically lands within a few seconds. Riegel and Cameron are closed-form equations.</p>' +
+      '<h4 style="margin:16px 0 6px">Honest limitations</h4>' +
+      '<ul class="small">' +
+      '<li>No plan can know how you are recovering. The dose bands here describe what has worked in research and elite practice, not what will work for you this week.</li>' +
+      '<li>Where the evidence is genuinely unsettled — polarized versus pyramidal distribution being the clearest case — the app says so rather than picking a side.</li>' +
+      '<li>Elite rep counts do not transfer to slower paces. The app rescales them to your actual paces and tells you when it has.</li>' +
+      '<li>Several methods here were designed as periodised blocks (Lydiard and Canova above all). What the app renders is a non-periodised reading of them, which is noted on each.</li>' +
+      '</ul>' +
+      '<h4 style="margin:16px 0 6px">Sources</h4>' +
+      '<ul class="small">' +
+      '<li>Casado A, Foster C, Bakken M, Tjelta LI. Does lactate-guided threshold interval training within a high-volume low-intensity approach represent the next step in the evolution of distance running training? <em>Int J Environ Res Public Health</em> (2023).</li>' +
+      '<li>Rosenblat MA, Watt JA, Arnold JI, et al. Which training intensity distribution intervention will produce the greatest improvements in maximal oxygen uptake and time-trial performance in endurance athletes? A systematic review and network meta-analysis of individual participant data. <em>Sports Medicine</em> (2025).</li>' +
+      '<li>Seiler S, et al. Adaptations to aerobic interval training: interactive effects of exercise intensity and total work duration. <em>Scand J Med Sci Sports</em> (2013).</li>' +
+      '<li>Rønnestad BR, et al. Short intervals versus long intervals in endurance athletes — repeated findings on time near VO₂max and perceived effort.</li>' +
+      '<li>Wang Z, Wang YT, Gao W, Zhong Y. Effects of tapering on performance in endurance athletes: a systematic review and meta-analysis. <em>PLoS One</em> (2023).</li>' +
+      '<li>Spilsbury KL, et al. Tapering strategies in elite British endurance runners. <em>Eur J Sport Sci</em> (2015).</li>' +
+      '<li>Llanos-Lagos C, et al. The effect of strength training methods on middle- and long-distance runners’ athletic performance: a systematic review with meta-analysis. <em>Sports Medicine</em> (2024).</li>' +
+      '<li>Hunter B, et al. Durability of parameters associated with endurance running in marathoners. <em>Eur J Sport Sci</em> (2025); and Journal of Sports Sciences (2025) on biomechanical durability and decoupling.</li>' +
+      '<li>Barnes KR, et al. Effects of different uphill interval-training programs on running economy and performance. <em>Int J Sports Physiol Perform</em> (2013).</li>' +
+      '<li>Daniels J. <em>Daniels’ Running Formula</em>; Pfitzinger P & Douglas S. <em>Advanced Marathoning</em>; Humphrey L. <em>Hansons Marathon Method</em>; Hudson B & Fitzgerald M. <em>Run Faster</em>; Verheul H & Lok K. <em>The Easy Interval Method</em>; Lydiard A. <em>Running to the Top</em>; Canova R. <em>Marathon Training: A Scientific Approach</em>.</li>' +
+      '</ul>' +
+      '<h4 style="margin:16px 0 6px">Not medical or coaching advice</h4>' +
+      '<p class="small muted">This is a personal tool. It is not affiliated with any of the coaches, authors, calculators or brands named, and all credit for the methods belongs to their authors. Nothing here is medical advice; if something hurts, stop and see a professional.</p>' +
+      '</div></div>';
+  }
+
+  /* ================================================================== *
+   * Render
+   * ================================================================== */
+  function recompute() {
+    const st = planState();
+    zones = Z.resolve(st);
+    plan = Pl.plan(st, zones);
+  }
+
+  function renderActiveTab() {
+    ['plan', 'zones', 'methods', 'workouts', 'analytics', 'about'].forEach((t) => {
+      $('tab-' + t).classList.toggle('hidden', t !== S.tab);
+    });
+    Array.prototype.forEach.call($('tabs').querySelectorAll('button'), (b) => b.classList.toggle('on', b.getAttribute('data-tab') === S.tab));
+    if (S.tab === 'plan') renderPlan();
+    else if (S.tab === 'zones') renderZones();
+    else if (S.tab === 'methods') renderMethods();
+    else if (S.tab === 'workouts') renderWorkouts();
+    else if (S.tab === 'analytics') renderAnalytics();
+    else renderAbout();
+  }
+
+  function render() {
+    document.documentElement.setAttribute('data-theme', S.theme);
+    recompute();
+    renderMethodCards($('fam-sel').value);
+    syncSidebar();
+    renderActiveTab();
+    save();
+  }
+
+  /* ================================================================== *
+   * Bindings
+   * ================================================================== */
+  function bind() {
+    const num = (id, key, lo, hi) => {
+      $(id).onchange = () => { S[key] = U.clamp(Math.round(Number($(id).value) || 0), lo, hi); render(); };
+    };
+    $('variant-sel').onchange = () => { S.variant = $('variant-sel').value; S.overrides = {}; render(); };
+    $('race-dist').onchange = () => { S.raceDistKey = $('race-dist').value; render(); };
+    $('custom-dist').onchange = () => { S.customDist = U.clamp(Number($('custom-dist').value) || 10000, 200, 200000); render(); };
+    ['race-h', 'race-m', 'race-s'].forEach((id) => {
+      $(id).onchange = () => {
+        const t = (Number($('race-h').value) || 0) * 3600 + (Number($('race-m').value) || 0) * 60 + (Number($('race-s').value) || 0);
+        S.raceTime = U.clamp(t, 60, 60000);
+        render();
+      };
+    });
+    $('sex-sel').onchange = () => { S.sex = $('sex-sel').value; render(); };
+    num('lthr', 'lthr', 110, 220);
+    $('pace-src').onchange = () => {
+      S.paceSource = $('pace-src').value;
+      if (S.paceSource === 'manual' && !S.manualPace) { recompute(); S.manualPace = Z.seedPace(zones); }
+      render();
+    };
+    $('hr-src').onchange = () => {
+      S.hrSource = $('hr-src').value;
+      if (S.hrSource === 'manual' && !S.manualHr) { recompute(); S.manualHr = Z.seedHr(zones); }
+      render();
+    };
+    $('seed-pace').onclick = () => { const keep = S.paceSource; S.paceSource = 'suggested'; recompute(); S.manualPace = Z.seedPace(zones); S.paceSource = keep; render(); };
+    $('seed-hr').onclick = () => { const keep = S.hrSource; S.hrSource = 'suggested'; recompute(); S.manualHr = Z.seedHr(zones); S.hrSource = keep; render(); };
+
+    segHandler('mode-seg', 'mode', (v) => { S.mode = v; });
+    segHandler('taper-seg', 'taper', (v) => { S.taperMode = v; });
+    segHandler('unit-seg', 'unit', (v) => { S.unit = v; });
+
+    $('start-date').onchange = () => { S.startDate = $('start-date').value || U.todayISO(); render(); };
+    num('dur-val', 'durationValue', 1, 104);
+    $('dur-unit').onchange = () => { S.durationUnit = $('dur-unit').value; render(); };
+    $('race-date').onchange = () => { S.raceDate = $('race-date').value; render(); };
+    $('target-race').onchange = () => { S.raceId = $('target-race').value; render(); };
+    num('taper-days', 'taperDays', 3, 35);
+    $('rest-day').onchange = () => { S.restDay = Number($('rest-day').value); render(); };
+    $('long-day').onchange = () => { S.longDay = Number($('long-day').value); render(); };
+    num('weekday-min', 'weekdayMin', 25, 150);
+    num('long-min', 'longMin', 45, 300);
+    $('deload').onchange = () => { S.deloadEvery = Number($('deload').value); render(); };
+    $('opt-hills').onchange = () => { S.excludeHills = $('opt-hills').checked; S.overrides = {}; render(); };
+    $('opt-strength').onchange = () => { S.includeStrength = $('opt-strength').checked; render(); };
+    $('weather').onchange = () => { S.weather = $('weather').value; render(); };
+
+    Array.prototype.forEach.call($('tabs').querySelectorAll('button'), (b) => {
+      b.onclick = () => { S.tab = b.getAttribute('data-tab'); render(); window.scrollTo({ top: 0 }); };
+    });
+
+    $('theme-btn').onclick = () => { S.theme = S.theme === 'dark' ? 'light' : 'dark'; render(); };
+    $('reset-btn').onclick = () => {
+      if (!confirm('Reset every setting, and discard any sessions you have swapped or edited?')) return;
+      S = Object.assign({}, DEFAULTS, { startDate: U.todayISO(), raceDate: U.addDays(U.todayISO(), 84) });
+      render();
+    };
+    $('sb-open').onclick = () => $('sidebar').classList.add('open');
+    $('sb-close').onclick = () => $('sidebar').classList.remove('open');
+
+    $('ovl-close').onclick = () => { $('ovl').hidden = true; };
+    $('ovl-done').onclick = () => { $('ovl').hidden = true; };
+    $('ovl').onclick = (e) => { if (e.target === $('ovl')) $('ovl').hidden = true; };
+    $('ovl-revert').onclick = () => { if (modalCtx) { delete S.overrides[modalCtx.key]; rerenderModal(); } };
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { $('ovl').hidden = true; $('exp-ovl').hidden = true; }
+    });
+
+    $('export-btn').onclick = () => { $('exp-ovl').hidden = false; };
+    $('exp-close').onclick = () => { $('exp-ovl').hidden = true; };
+    $('exp-ovl').onclick = (e) => { if (e.target === $('exp-ovl')) $('exp-ovl').hidden = true; };
+    $('exp-ics').onclick = () => { Ex.saveICS(plan, planState()); $('exp-ovl').hidden = true; };
+    $('exp-csv').onclick = () => { Ex.saveCSV(plan, planState(), zones); $('exp-ovl').hidden = true; };
+    $('exp-txt').onclick = () => { Ex.saveText(plan, planState(), zones); $('exp-ovl').hidden = true; };
+    $('exp-json').onclick = () => { Ex.saveJSON(S); $('exp-ovl').hidden = true; };
+    $('exp-print').onclick = () => { $('exp-ovl').hidden = true; setTimeout(() => window.print(), 120); };
+    $('imp-json').onchange = (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const fr = new FileReader();
+      fr.onload = () => {
+        try {
+          const o = JSON.parse(fr.result);
+          const st = o && o.state ? o.state : o;
+          S = Object.assign({}, DEFAULTS, st);
+          if (!Meth.BY_ID[S.methodId]) S.methodId = DEFAULTS.methodId;
+          $('exp-ovl').hidden = true;
+          render();
+        } catch (err) { alert('That file could not be read as planner settings.'); }
+      };
+      fr.readAsText(f);
+    };
+  }
+
+  function segHandler(id, attr, fn) {
+    Array.prototype.forEach.call($(id).querySelectorAll('button'), (b) => {
+      b.onclick = () => { fn(b.getAttribute('data-' + attr)); render(); };
+    });
+  }
+
+  /* ---- go ---- */
+  load();
+  buildSidebar();
+  bind();
+  render();
+})();

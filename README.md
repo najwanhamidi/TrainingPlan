@@ -1,56 +1,200 @@
 # Evergreen Run Planner
 
-A zero-build, offline-capable running training plan application with both a **GitHub Pages Web App** and a **Native Windows Desktop Counterpart**.
+A training-plan generator for runners who **don't periodise** — who train week in, week out and want to be reasonably ready to race whenever a race turns up.
 
-Designed around non-periodized year-round readiness **and** targeted race-day tapering, supporting **10 well-established, research- and textbook-documented training methods**:
-1. **NSA+ Evergreen 14-Day Loop (Recommended)** — Sub-T backbone + alternating Weekend Ceiling (`Rønnestad 30/15s` or `Bakken X-Factor`) and Pre-Fatigued 4th-Dimension Durability Long Runs.
-2. **Pure Norwegian Singles (NSA)** — Classic 3× weekly 30-min Sub-Threshold sessions + optional biweekly durability long run.
-3. **Seiler Classic 80/20 Polarized (`4×8m`)** — Bimodal `<LT1` aerobic volume paired with Stephen Seiler's `4×8 min` Zone 3 HIT intervals.
-4. **Polarized `30/15` + Extended `Sub-T` Hybrid** — Strictly Zone 1 easy volume paired with high-density VO2max `30/15s` and an extended `35-min Sub-T` session.
-5. **Jack Daniels' `2Q` Running Formula** — Two structured Quality (`Q`) sessions rotating `I`, `R`, `T`, and `M` gears around easy `E`-pace volume.
-6. **Tinman Critical Velocity (`CV`) System** — Coach Tom Schwartz's `CV` intervals + fast `200m` mechanics, `Tinman Tempo` / power, and progressive long runs.
-7. **Pfitzinger Threshold & Endurance (`LT + MLR`)** — Continuous Lactate Threshold runs, midweek Medium-Long Runs (`MLR`), and fast-finish Endurance Long Runs.
-8. **Hansons Cumulative Fatigue (`SOS`)** — Midweek Speed/Strength reps + dedicated Marathon-Pace Tempo + steady moderate Long Run on cumulative legs.
-9. **Klaas Lok Easy Interval Method (`EIM` / Souplesse)** — Frequent relaxed aerobic `200m / 400m / 1000m` intervals with generous walk/jog recoveries + aerobic fartlek long run.
-10. **Canova / Magness Lactate-Shuttle Over/Unders** — `CV + 200m` economy work + continuous `Sub-T / Steady Float` alternations + alternating Easy / Durability Long Runs.
+**Live:** https://najwanhamidi.github.io/TrainingPlan/
 
----
-
-## Core Features
-- **LTHR or Manual Heart Rate Zones:** Enter your Lactate Threshold Heart Rate (default `178 bpm`) to auto-calculate all training HR bands (including `Easy`, `Steady`, `MP`, `Sub-T Long/Med/Short`, `LT2`, `CV`, and `Ceiling`), or toggle **Manual** to edit every zone directly.
-- **Daniels–Gilbert VDOT Pace Calculator, Manual Paces & Heat/Humidity Adjuster:** Enter any recent race distance & finish time (default `5K` in `19:00`) to calculate VDOT, equivalent race predictions (`5K` to `Marathon`), and all training paces—or switch to **Manual** to input your own paces in `km` or `mi`. Includes a **Running Conditions** selector (`Ideal`, `Warm +3%`, `Hot & Humid +6%`) that slows pace targets while keeping internal LTHR HR caps unchanged.
-- **Explicit Recovery Modalities Between Reps & Sets:** Every interval and multi-set workout explicitly specifies whether recovery must be done jogging (`🏃 MUST JOG`), floating (`⚡ MUST FLOAT`), walking/standing (`🚶/🧍 WALK OR STAND`), brisk walking (`🚶 MUST WALK`), jogging/walking (`🚶/🏃 JOG OR WALK`), or any (`✅ ANY: JOG/WALK/STAND`)—with physiological rationale and separate intra-set vs. inter-set instructions.
-- **Exclude All Hill Work (Flat-Only Mode):** One-click toggle replaces all uphill sprints and hill combos across every method and alternative with flat-terrain equivalents (flat alactic accelerations, `30/15s`, or flat X-factor combos).
-- **Stimulus-Matched Alternatives for Every Single Workout:** Every day (including Rest, Easy, Sub-T, VO2max/Ceiling, CV, Daniels R+T, Over/Unders, MP Tempo, EIM, Long Runs, Deloads, Taper days, and Race Day) includes **4 same-stimulus alternatives** preserving the exact physiological adaptation and time budget. Click any workout card to inspect recovery rules and swap alternatives in-place.
-- **Repetition Editing & Research-Backed Dose Sufficiency:** Every repetition-based workout displays a live **Dose Sufficiency** verdict (`Optimal Research Dose`, `Light / Under-dosed`, `Aggressive Overload`, or `Excessive / Recovery Risk`) against literature-backed volume bands (for your `weekdayMin` slot and Deload/Taper scaling). Adjust reps or sets via **− / +** steppers or direct input—for **one specific date** or **Apply to All** matching workouts—and total duration, distance, charts, and exports update automatically.
-- **Two Planning Modes:**
-  - **Continuous Training:** Generate ongoing plans for any duration in **Weeks (`1–52`)** or **Months (`1–12`)**, with configurable autoregulated micro-deloads (`Every 4w` / `Every 5w` / `Off`) and 4-week HR-Ratchet checkpoints.
-  - **Target Pre-Set Race Date:** Set a target race date & distance (`5K`–`Marathon`) with **Suggested Exponential Taper** (`7d` for 5K, `10d` for 10K, `12d` for 15K, `14d` for Half Marathon, `21d` for Marathon) or **Custom Taper Days** (`0–28`), culminating in a Race Day card with 4 pacing strategy options.
-- **Workout Logging & Exports:** Check off workouts, record actual HR & notes, view live SVG Volume & Intensity Distribution charts, print/save to PDF, or export to **`.ics`**, **`.csv`**, and **`.json` backup** (including active workout alternatives).
+- 28 documented training methods, each as a rolling microcycle rather than a block
+- 112 interchangeable workouts across 26 stimuli
+- Pace zones from **7 race calculators**, heart-rate zones from **6 published systems** — pick any one, the average, a curated suggestion, or enter your own
+- Every workout offers alternatives that carry **the same stimulus**, so a swap changes how it feels, never what it trains
+- Every recovery states whether to **jog, float, walk or stand** — and why
+- Every rep count is checked against a **research-backed dose band** and is editable
+- Continuous mode, or count back from a race date with an evidence-based taper
+- Works offline as an installable PWA; a desktop launcher is included
 
 ---
 
-## 1. Host on GitHub Pages (Web & Mobile PWA)
-No Node.js or build step is required.
-1. Push this repository to GitHub (branch `main` or `master`).
-2. In your GitHub repo, open **Settings → Pages**.
-3. Under **Build and deployment → Source**, choose **GitHub Actions** (the included `.github/workflows/pages.yml` deploys automatically) — *or* choose **Deploy from a branch (`main` / `/root`)**.
-4. Open your published URL (`https://<your-username>.github.io/<repo-name>/`). You can also install it as an offline PWA on mobile or desktop.
+## Quick start
+
+1. Open the live site, or any local static server (`python3 -m http.server 8000`).
+2. Enter a recent race result and your LTHR in the sidebar.
+3. Pick a method. The plan appears immediately.
+4. Click any session to see its full structure, swap it, or change the reps.
+
+Everything is stored in your browser. Nothing is sent anywhere.
 
 ---
 
-## 2. Run the Windows Desktop App
-Double-click **`Launch_Desktop_App.vbs`** (silent launch without a console window) or **`Launch_Desktop_App.bat`**, or run:
-```powershell
+## How the zones work
+
+Enter **one** recent race and the app runs it through seven independent calculators:
+
+| Model | How it is computed here |
+|---|---|
+| **VDOT (V.O2)** | Direct port of the Daniels & Gilbert formulas used by vdoto2.com, including the slower-runner adjustment below VDOT 39 |
+| **McMillan** | McMillan calculates server-side, so this interpolates between 17 reference results sampled from the official calculator (5K 12:30–50:00); typically within a few seconds |
+| **Tinman** | Direct port of Tom Schwartz's Final Surge calculator formulas |
+| **Hansons** | Reproduces the Luke Humphrey calculator — exponents 1.08 (≤3 km), 1.07 (2 mi), 1.06 (≥4 km), times truncated to whole seconds |
+| **Riegel / RunnersCalc** | T₂ = T₁ × (D₂/D₁)^1.06, with the Pfitzinger LT tool |
+| **80/20 Endurance** | Direct port of the 8020endurance.com zone calculator |
+| **Cameron** | Dave Cameron's model — more conservative than Riegel over long distances |
+
+Each model is then asked for the **same twelve training zones**. Where a model publishes a value it is used directly; where it does not, the value is derived from *that model's own* anchors, never from another model's. The three sub-threshold tiers are set as fixed fractions of each model's own threshold speed, following the 2.0–3.5 mmol lactate ladder of the Norwegian model, so a sub-T pace can never cross that model's own LT2.
+
+You can then train from:
+
+- **Suggested** — each zone taken from the calculator actually built for it (the Zones tab shows the reasoning per row)
+- **Average** — the mean of every model that produces a value
+- **Any single model** — one column, self-consistent
+- **Manual** — your own numbers, seeded from whichever source you had selected
+
+Heart rate works the same way. Each training zone is mapped onto the published zones of Friel (running), Friel (cycling), 80/20, Coggan, COROS or Garmin, so you can see exactly which zone of which system you are being asked to sit in. Where a system is too coarse to resolve a zone (Friel's Z1 covers everything below 85% LTHR), the app says so rather than pretending otherwise.
+
+### The twelve training zones
+
+Recovery · Easy/aerobic · Steady/LT1 · Marathon pace · Sub-T long reps · Sub-T medium reps · Sub-T short reps · Threshold/MLSS · Critical velocity · VO₂max · Repetition · Strides
+
+Heat and humidity ease the **paces** and leave the **heart-rate caps** alone, which is the right way round: in the tropics the HR cap is the real target and the watch pace is the casualty.
+
+---
+
+## The methods
+
+28 methods across 13 families. Each one carries its summary, what it is best for, why it works, the research behind it, any caution, and its full rolling cycle laid out week by week.
+
+**Sub-threshold** — NSA+ Evergreen (4-week rolling loop), Pure Norwegian Singles, Norwegian Double Threshold, Lactate-Guided Threshold Intervals (LGTIT), Tjelta Sub-Threshold with Uphill Work, Minimalist Sub-T + Strides
+
+**Threshold** — Daniels Threshold / Cruise Intervals
+
+**Polarized** — Seiler 80/20 (4 × 8 min), Rønnestad 30/15 Micro-Intervals, Billat vVO₂max 30/30, HIIT Format Rotation
+
+**Multi-pace / pyramidal** — Daniels 2Q, Tinman Critical Velocity, McMillan All-Round Rotation, Classic Pyramidal Distribution, Polarized/Sub-T Hybrid
+
+**Endurance** — Pfitzinger Threshold & Endurance, Hansons Cumulative Fatigue
+
+**Race-specific** — Canova Percentage-Based Specific Work, Magness Lactate-Shuttle Over/Unders
+
+**Aerobic** — Lydiard Aerobic Model (evergreen form), Klaas Lok Easy Interval Method, Maffetone MAF Base, Fartlek System
+
+**Other** — Hudson Adaptive Running, Durability-First Model, Threshold + Concurrent Strength, Cross-Country / Hill-Strength
+
+Several of these (Lydiard and Canova above all) were designed as periodised blocks. What the app renders is a non-periodised reading of them, and each says so.
+
+---
+
+## Workouts, alternatives and dose
+
+Workouts are grouped by **stimulus**, not by name. When you swap a session, only workouts from the same stimulus group are offered — the swap changes how the session feels, never what it trains.
+
+Every rep count and rep length is editable within documented bounds, and the dose is checked against a research-backed band for that stimulus:
+
+```
+24      32           40      min quality
+├───────┼────────────┤
+    ▲ 30 — optimal
+```
+
+Elite rep counts do not transfer unchanged to slower paces: 25 × 400 m is 25 minutes for Jakob Ingebrigtsen and 40 minutes for most of us. The app rescales the defaults to **your** paces and your slot length, and tells you when it has.
+
+Every recovery between reps states which modality applies and why:
+
+| Modality | What is allowed | Why |
+|---|---|---|
+| **Must jog** | Jogging only | Keeps VO₂ kinetics elevated so the next rep starts from a raised baseline |
+| **Must float** | Steady pace, never a jog | Keeps lactate circulating so the muscle keeps oxidising it — that clearance is the point |
+| **Jog or walk** | Either, but keep moving | Clears metabolites without driving HR back up |
+| **Must walk** | Walk, no jogging | Unloads calf and Achilles between high-force reps |
+| **Walk or stand** | Either, no jogging | Maximises phosphocreatine resynthesis (~25–30 s half-life) |
+| **Any** | Jog, walk or stand | Sub-T targets a concentration, not oxygen kinetics — the form of recovery barely matters |
+| **Jog back down** | Easy descent | The descent *is* the recovery; hard downhills are where the damage comes from |
+| **Full recovery** | Stand, walk, stretch | Alactic work needs near-complete recovery or it becomes an anaerobic session |
+
+---
+
+## Scheduling
+
+**Continuous** — repeat the method's cycle for any number of weeks or months, with optional deload weeks (or none at all, which is the default: every week is a full week).
+
+**Target a race** — pick a date and distance and the plan counts back, inserting a taper. Suggested taper lengths run from 7 days (5 km) to 16 days (marathon), or set your own.
+
+The taper follows what the evidence supports: **volume falls progressively to around 42–60% of normal while intensity and session frequency are held**. A meta-analysis of tapering in endurance athletes found that a 41–60% volume reduction over 8–14 days, with intensity and frequency unchanged, reliably improves time-trial performance; cutting intensity instead does not. Elite British marathoners taper a median of 14 days and cut continuous running volume to about half.
+
+In the final 10 days the app also removes strength work, collapses any double-threshold day to a single session, adds a short sharpener two days out and a shakeout the day before, and replaces everything after the race with recovery guidance.
+
+---
+
+## Exports
+
+- **Calendar (.ics)** — one event per session with the full structure, paces, heart rates and recovery instructions in the description
+- **Spreadsheet (.csv)** — one row per session with volume, quality minutes, dose verdict and intensity split
+- **Plain text (.txt)** — the whole plan including the zone table
+- **Settings (.json)** — your configuration and every session you have swapped or edited, reloadable on any device
+- **Print** — clean print layout with the controls removed
+
+---
+
+## Running it
+
+### Web
+
+Any static server:
+
+```bash
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+### Desktop
+
+```bash
 python desktop/app.py
 ```
-The desktop counterpart:
-- Requires **only Python 3** (no external packages needed) and opens in a standalone chromeless app window.
-- Automatically saves your settings and workout logs to `desktop/data/app_state.json`.
-- Uses native Windows **Save As** dialogs when exporting `.ics`, `.csv`, and `.json` files.
 
-### Optional: Build a Standalone `.exe`
-If you want a single-file `EvergreenRunPlanner.exe` (via `uv` + PyInstaller):
-```powershell
-.\desktop\build_exe.ps1
+On Windows, double-click `Launch_Desktop_App.vbs` (no console window) or `Launch_Desktop_App.bat`.
+
+The launcher serves the app locally and opens it in a dedicated window — a native window if `pywebview` is installed, otherwise Chrome/Edge/Brave in `--app` mode, otherwise your default browser. Serving over HTTP rather than `file://` means the service worker, caching and storage behave exactly as they do on the hosted site.
+
+### Mobile
+
+Open the live site and use *Add to Home Screen*. It installs as a PWA and works offline.
+
+---
+
+## Tests
+
+```bash
+node tests/run.js
 ```
+
+52 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, taper behaviour, hill exclusion, overrides and all four export formats. CI runs them on every push before deploying.
+
+---
+
+## Honest limitations
+
+- No plan knows how you are recovering. The dose bands describe what has worked in research and elite practice, not what will work for you this week.
+- Where the evidence is genuinely unsettled, the app says so. The clearest case: a 2025 individual-participant network meta-analysis of 13 studies and 348 athletes found **no significant difference** between polarized and pyramidal distributions for VO₂max or time-trial performance. The shape of your week matters less than running the easy days easily and the hard days at the right intensity.
+- Race-equivalent predictions disagree between models by design — that spread reflects genuine disagreement about how performance scales with distance, not an error. Riegel in particular is optimistic beyond the half marathon.
+- The McMillan model is interpolated, not exact.
+
+---
+
+## References
+
+- Casado A, Foster C, Bakken M, Tjelta LI. *Does lactate-guided threshold interval training within a high-volume low-intensity approach represent the next step in the evolution of distance running training?* (2023)
+- Rosenblat MA, Watt JA, Arnold JI, et al. *Which training intensity distribution intervention will produce the greatest improvements in maximal oxygen uptake and time-trial performance in endurance athletes? A systematic review and network meta-analysis of individual participant data.* Sports Medicine (2025)
+- Seiler S, et al. *Adaptations to aerobic interval training: interactive effects of exercise intensity and total work duration.* Scand J Med Sci Sports (2013)
+- Rønnestad BR, et al., on short versus long intervals and time near VO₂max
+- Wang Z, Wang YT, Gao W, Zhong Y. *Effects of tapering on performance in endurance athletes: a systematic review and meta-analysis.* PLoS One (2023)
+- Spilsbury KL, et al. *Tapering strategies in elite British endurance runners.* Eur J Sport Sci (2015)
+- Llanos-Lagos C, et al. *The effect of strength training methods on middle- and long-distance runners' athletic performance.* Sports Medicine (2024)
+- Hunter B, et al. *Durability of parameters associated with endurance running in marathoners.* Eur J Sport Sci (2025); and Journal of Sports Sciences (2025) on biomechanical durability and decoupling
+- Barnes KR, et al. *Effects of different uphill interval-training programs on running economy and performance.* Int J Sports Physiol Perform (2013)
+- Daniels J, *Daniels' Running Formula*; Pfitzinger P & Douglas S, *Advanced Marathoning*; Humphrey L, *Hansons Marathon Method*; Hudson B & Fitzgerald M, *Run Faster*; Verheul H & Lok K, *The Easy Interval Method*; Lydiard A, *Running to the Top*; Canova R, *Marathon Training: A Scientific Approach*
+
+---
+
+## Disclaimer
+
+A personal tool, not affiliated with any of the coaches, authors, calculators or brands named. All credit for the methods belongs to their authors. Nothing here is medical advice — if something hurts, stop and see a professional.

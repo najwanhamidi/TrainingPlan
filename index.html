@@ -1,384 +1,224 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Evergreen Run Planner — Year-Round &amp; Tapered Training</title>
-  <meta name="description" content="Scientific running training plan generator supporting 10 research-backed methods (NSA+, Pure NSA, Seiler 80/20, Daniels 2Q, Tinman CV, Pfitzinger, Hansons, Klaas Lok EIM, Canova Over/Under), flat-only mode, and per-workout alternatives." />
-  <meta name="theme-color" content="#0ea5e9" />
-  <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
-  <link rel="stylesheet" href="./css/styles.css" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Evergreen Run Planner</title>
+<meta name="description" content="Non-periodised running training plans from 28 documented methods, with pace and heart-rate zones from seven race calculators and six heart-rate systems.">
+<meta name="theme-color" content="#1d5bd6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Top Header -->
-    <header class="topbar">
-      <div class="brand">
-        <img src="./assets/icon.svg" alt="Evergreen Run Planner" class="brand-logo" />
-        <div>
-          <div class="brand-title">Evergreen Run Planner</div>
-          <div class="brand-sub">
-            <span id="runtime-badge" class="runtime-pill">GitHub Web</span>
-            <span class="muted-dot">•</span>
-            <span id="header-vdot-pill" class="vdot-pill">VDOT 52.8</span>
-          </div>
-        </div>
-      </div>
 
-      <div class="topbar-actions">
-        <div class="segmented segmented-sm" title="Distance Unit">
-          <button type="button" id="unit-km-btn" class="seg-btn active" data-unit="km">km</button>
-          <button type="button" id="unit-mi-btn" class="seg-btn" data-unit="mi">mi</button>
-        </div>
-
-        <button type="button" id="export-ics-btn" class="btn btn-secondary btn-sm" title="Export Calendar (.ics)">
-          <span>📅</span> .ICS
-        </button>
-        <button type="button" id="export-csv-btn" class="btn btn-secondary btn-sm" title="Export Spreadsheet (.csv)">
-          <span>📊</span> .CSV
-        </button>
-        <button type="button" id="export-json-btn" class="btn btn-secondary btn-sm" title="Backup Profile &amp; Logs (.json)">
-          <span>💾</span> Backup
-        </button>
-        <label class="btn btn-secondary btn-sm" title="Import Backup (.json)">
-          <span>📂</span> Import
-          <input type="file" id="import-json-input" accept=".json,application/json" hidden />
-        </label>
-        <button type="button" id="print-btn" class="btn btn-secondary btn-sm" title="Print / Save as PDF">
-          <span>🖨️</span> PDF
-        </button>
-        <button type="button" id="theme-toggle-btn" class="btn btn-icon" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">
-          ☀️
-        </button>
-        <button type="button" id="mobile-config-toggle" class="btn btn-primary btn-sm mobile-only">
-          ⚙️ Configure
-        </button>
-      </div>
-    </header>
-
-    <div class="workspace">
-      <!-- Left Configuration Sidebar -->
-      <aside id="config-sidebar" class="sidebar">
-        <div class="sidebar-header mobile-only">
-          <strong>Training Configuration</strong>
-          <button type="button" id="mobile-config-close" class="btn btn-secondary btn-sm">Done</button>
-        </div>
-
-        <!-- 1. Training Method -->
-        <section class="panel-card">
-          <div class="panel-title">
-            <span class="step-num">1</span> Training Method
-          </div>
-          <div id="method-cards" class="method-list"></div>
-
-          <div id="method-options-box" class="sub-options">
-            <div id="nsa-plus-options" class="option-row">
-              <label class="field-label" for="ceiling-variant-select">Week A Ceiling Stimulus</label>
-              <select id="ceiling-variant-select" class="input">
-                <option value="alternate" id="ceiling-opt-alt">Alternate (30/15s ↔ Bakken Hills)</option>
-                <option value="30_15">Rønnestad 30/15s Micro-Intervals</option>
-                <option value="hills" id="ceiling-opt-hills">Bakken X-Factor Combo Hills</option>
-              </select>
-            </div>
-            <div id="pure-nsa-options" class="option-row hidden">
-              <label class="toggle-row">
-                <input type="checkbox" id="nsa-biweekly-durability" />
-                <span>Swap 3rd Sub-T biweekly for Durability Long Run</span>
-              </label>
-            </div>
-            <label class="toggle-row">
-              <input type="checkbox" id="exclude-hills-toggle" />
-              <span>Exclude All Hill Work (Flat-Only Mode)</span>
-            </label>
-            <label class="toggle-row">
-              <input type="checkbox" id="include-strength-toggle" />
-              <span>Include 2×20m Post-Run Heavy Strength + Plyos</span>
-            </label>
-          </div>
-        </section>
-
-        <!-- 2. Heart Rate Zones -->
-        <section class="panel-card">
-          <div class="panel-header-row">
-            <div class="panel-title"><span class="step-num">2</span> Heart Rate Zones</div>
-            <div class="segmented segmented-xs">
-              <button type="button" class="seg-btn" data-hrmode="lthr" id="hr-mode-lthr">Auto LTHR</button>
-              <button type="button" class="seg-btn" data-hrmode="manual" id="hr-mode-manual">Manual</button>
-            </div>
-          </div>
-
-          <div id="hr-lthr-box">
-            <div class="field-grid-2">
-              <div>
-                <label class="field-label" for="lthr-input">LTHR (bpm)</label>
-                <input type="number" id="lthr-input" class="input" min="110" max="220" step="1" />
-              </div>
-              <div class="info-mini">
-                <span class="field-label">Key Caps</span>
-                <div id="hr-quick-summary" class="mini-val">Easy ≤145 · Sub-T &lt;175</div>
-              </div>
-            </div>
-          </div>
-
-          <div id="hr-manual-box" class="hidden">
-            <div class="manual-toolbar">
-              <span class="hint-text">Edit min / max / cap (bpm)</span>
-              <button type="button" id="seed-hr-btn" class="btn-link">Seed from LTHR</button>
-            </div>
-            <div id="manual-hr-editor" class="manual-grid"></div>
-          </div>
-        </section>
-
-        <!-- 3. Training Paces -->
-        <section class="panel-card">
-          <div class="panel-header-row">
-            <div class="panel-title"><span class="step-num">3</span> Training Paces</div>
-            <div class="segmented segmented-xs">
-              <button type="button" class="seg-btn" data-pacemode="race" id="pace-mode-race">From Race</button>
-              <button type="button" class="seg-btn" data-pacemode="manual" id="pace-mode-manual">Manual</button>
-            </div>
-          </div>
-
-          <div id="pace-race-box">
-            <label class="field-label" for="race-dist-select">Recent Race Distance</label>
-            <select id="race-dist-select" class="input">
-              <option value="5">5K (5.0 km)</option>
-              <option value="10">10K (10.0 km)</option>
-              <option value="15">15K (15.0 km)</option>
-              <option value="21.0975">Half Marathon (21.1 km)</option>
-              <option value="42.195">Marathon (42.2 km)</option>
-              <option value="3">3K (3.0 km)</option>
-              <option value="1.5">1500m (1.5 km)</option>
-            </select>
-
-            <label class="field-label mt-8">Finish Time (HH : MM : SS)</label>
-            <div class="hms-row">
-              <input type="number" id="race-hrs" class="input" min="0" max="9" placeholder="HH" aria-label="Hours" />
-              <span>:</span>
-              <input type="number" id="race-mins" class="input" min="0" max="59" placeholder="MM" aria-label="Minutes" />
-              <span>:</span>
-              <input type="number" id="race-secs" class="input" min="0" max="59" placeholder="SS" aria-label="Seconds" />
-            </div>
-            <div id="pace-quick-summary" class="hint-text mt-6"></div>
-          </div>
-
-          <div id="pace-manual-box" class="hidden">
-            <div class="manual-toolbar">
-              <span class="hint-text">Format mm:ss (<span id="manual-pace-unit-lbl">per km</span>)</span>
-              <button type="button" id="seed-paces-btn" class="btn-link">Seed from Race</button>
-            </div>
-            <div id="manual-pace-editor" class="manual-grid"></div>
-          </div>
-
-          <label class="field-label mt-8" for="weather-select">Running Conditions (Pace Adjuster)</label>
-          <select id="weather-select" class="input">
-            <option value="ideal">Ideal / Cool (&lt;18°C · 0% pace)</option>
-            <option value="warm">Warm (20–26°C · +3% pace, same HR)</option>
-            <option value="hot_humid">Hot &amp; Humid (27°C+ · +6% pace, same HR)</option>
-          </select>
-        </section>
-
-        <!-- 4. Plan Mode, Duration & Taper -->
-        <section class="panel-card">
-          <div class="panel-title"><span class="step-num">4</span> Plan Mode &amp; Duration</div>
-          <div class="segmented segmented-full mb-10">
-            <button type="button" class="seg-btn" id="mode-continuous-btn" data-planmode="continuous">Continuous</button>
-            <button type="button" class="seg-btn" id="mode-race-btn" data-planmode="race">Target Race Date</button>
-          </div>
-
-          <label class="field-label" for="start-date-input">Start Date</label>
-          <input type="date" id="start-date-input" class="input mb-8" />
-
-          <!-- Continuous Controls -->
-          <div id="continuous-mode-box">
-            <div class="field-grid-2">
-              <div>
-                <label class="field-label" for="duration-val-input">Duration</label>
-                <input type="number" id="duration-val-input" class="input" min="1" max="52" />
-              </div>
-              <div>
-                <label class="field-label" for="duration-unit-select">Unit</label>
-                <select id="duration-unit-select" class="input">
-                  <option value="weeks">Weeks</option>
-                  <option value="months">Months</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <!-- Target Race Controls -->
-          <div id="race-mode-box" class="hidden">
-            <label class="field-label" for="race-date-input">Target Race Date</label>
-            <input type="date" id="race-date-input" class="input" />
-
-            <div class="quick-pills mt-6" id="race-date-presets">
-              <button type="button" class="pill-btn" data-add-weeks="8">+8w</button>
-              <button type="button" class="pill-btn" data-add-weeks="12">+12w</button>
-              <button type="button" class="pill-btn" data-add-weeks="16">+16w</button>
-              <button type="button" class="pill-btn" data-add-months="3">+3m</button>
-              <button type="button" class="pill-btn" data-add-months="6">+6m</button>
-            </div>
-
-            <label class="field-label mt-8" for="target-race-dist-select">Target Race Distance</label>
-            <select id="target-race-dist-select" class="input">
-              <option value="5K">5K (Suggested Taper: 7d)</option>
-              <option value="10K">10K (Suggested Taper: 10d)</option>
-              <option value="15K">15K (Suggested Taper: 12d)</option>
-              <option value="HM">Half Marathon (Suggested Taper: 14d)</option>
-              <option value="M">Marathon (Suggested Taper: 21d)</option>
-            </select>
-
-            <div class="panel-header-row mt-8">
-              <span class="field-label" style="margin:0;">Taper Strategy</span>
-              <div class="segmented segmented-xs">
-                <button type="button" class="seg-btn" id="taper-suggested-btn" data-tapermode="suggested">Suggested</button>
-                <button type="button" class="seg-btn" id="taper-custom-btn" data-tapermode="custom">Custom Days</button>
-              </div>
-            </div>
-            <div id="taper-info-box" class="hint-text mt-6"></div>
-            <div id="taper-custom-box" class="mt-6 hidden">
-              <label class="field-label" for="custom-taper-days">Taper Length (0–28 days)</label>
-              <input type="number" id="custom-taper-days" class="input" min="0" max="28" step="1" />
-            </div>
-          </div>
-
-          <label class="field-label mt-8" for="deload-select">Autoregulated Micro-Deload</label>
-          <select id="deload-select" class="input">
-            <option value="4">Every 4 weeks (~28% cut)</option>
-            <option value="5">Every 5 weeks (~28% cut)</option>
-            <option value="0">Off (Steady every week)</option>
-          </select>
-        </section>
-
-        <!-- 5. Weekly Schedule -->
-        <section class="panel-card">
-          <div class="panel-title"><span class="step-num">5</span> Weekly Schedule</div>
-          <div class="field-grid-2">
-            <div>
-              <label class="field-label" for="rest-day-select">Rest Day</label>
-              <select id="rest-day-select" class="input">
-                <option value="1">Monday</option>
-                <option value="2">Tuesday</option>
-                <option value="3">Wednesday</option>
-                <option value="4">Thursday</option>
-                <option value="5">Friday</option>
-                <option value="6">Saturday</option>
-                <option value="7">Sunday</option>
-              </select>
-            </div>
-            <div>
-              <label class="field-label" for="longrun-day-select">Long Run Day</label>
-              <select id="longrun-day-select" class="input">
-                <option value="6">Saturday</option>
-                <option value="7">Sunday</option>
-                <option value="1">Monday</option>
-                <option value="2">Tuesday</option>
-                <option value="3">Wednesday</option>
-                <option value="4">Thursday</option>
-                <option value="5">Friday</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="field-grid-2 mt-8">
-            <div>
-              <label class="field-label" for="weekday-min-input">Weekday Run (min)</label>
-              <input type="number" id="weekday-min-input" class="input" min="35" max="110" step="5" />
-            </div>
-            <div>
-              <label class="field-label" for="longrun-min-input">Long Run (min)</label>
-              <input type="number" id="longrun-min-input" class="input" min="60" max="210" step="5" />
-            </div>
-          </div>
-          <div class="mt-10">
-            <button type="button" id="reset-defaults-btn" class="btn-link danger-link">Reset to Default Profile (19:00 5K / 178 LTHR)</button>
-          </div>
-        </section>
-      </aside>
-
-      <!-- Main Workspace -->
-      <main class="main-content">
-        <!-- Notices Banner -->
-        <div id="notices-banner" class="notices-banner hidden"></div>
-
-        <!-- Top KPI Summary Strip -->
-        <section id="kpi-strip" class="kpi-strip"></section>
-
-        <!-- Equivalent Race Predictions Strip -->
-        <section id="predictions-strip" class="predictions-strip"></section>
-
-        <!-- View Tabs -->
-        <nav class="tabs-bar" role="tablist">
-          <button type="button" class="tab-btn active" data-tab="calendar">📅 Plan Calendar</button>
-          <button type="button" class="tab-btn" data-tab="zones">❤️ Paces &amp; HR Zones</button>
-          <button type="button" class="tab-btn" data-tab="analytics">📈 Analytics</button>
-          <button type="button" class="tab-btn" data-tab="guide">🔬 Method Guide</button>
-        </nav>
-
-        <!-- Tab 1: Plan Calendar -->
-        <section id="tab-calendar" class="tab-panel active">
-          <div class="calendar-toolbar">
-            <div class="filter-group">
-              <button type="button" class="filter-pill active" data-filter="all">All Weeks</button>
-              <button type="button" class="filter-pill" data-filter="quality">Quality &amp; Long Only</button>
-              <button type="button" class="filter-pill" data-filter="taper" id="filter-taper-btn">Taper &amp; Race</button>
-              <button type="button" class="filter-pill" data-filter="incomplete">Uncompleted</button>
-            </div>
-            <div class="jump-group">
-              <button type="button" id="reset-swaps-btn" class="btn btn-secondary btn-sm hidden" title="Restore default workouts and repetition counts">Reset Custom</button>
-              <button type="button" id="jump-today-btn" class="btn btn-secondary btn-sm" title="Jump to current week">Today</button>
-              <label for="jump-week-select" class="field-label" style="margin:0;">Jump:</label>
-              <select id="jump-week-select" class="input input-sm"></select>
-            </div>
-          </div>
-          <div id="weeks-container" class="weeks-container"></div>
-        </section>
-
-        <!-- Tab 2: Paces & HR Zones -->
-        <section id="tab-zones" class="tab-panel">
-          <div id="zones-panel-content"></div>
-        </section>
-
-        <!-- Tab 3: Analytics -->
-        <section id="tab-analytics" class="tab-panel">
-          <div id="analytics-panel-content"></div>
-        </section>
-
-        <!-- Tab 4: Method Guide -->
-        <section id="tab-guide" class="tab-panel">
-          <div id="guide-panel-content"></div>
-        </section>
-      </main>
+<header class="topbar">
+  <button class="btn icon mobile-only" id="sb-open" aria-label="Settings"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  <div class="brand">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="11" fill="#1d5bd6" opacity=".12"/>
+      <path d="M4 16c2.5-6 5-9 8-9s3.5 2 7 2" stroke="#1d5bd6" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="16.5" cy="7" r="2" fill="#1d5bd6"/>
+    </svg>
+    <div>
+      <h1>Evergreen Run Planner</h1>
+      <div class="sub" id="brand-sub">28 methods · no periodisation</div>
     </div>
   </div>
+  <div class="spacer"></div>
+  <div class="pill-row">
+    <span class="pill accent" id="fit-pill" title="Fitness from your entered race">–</span>
+    <div class="seg" id="unit-seg">
+      <button data-unit="km" class="on">km</button>
+      <button data-unit="mi">mi</button>
+    </div>
+    <button class="btn icon" id="theme-btn" title="Light / dark" aria-label="Toggle light and dark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/></svg></button>
+    <button class="btn sm" id="export-btn">Export ▾</button>
+  </div>
+</header>
 
-  <!-- Workout Detail & Log Modal -->
-  <div id="workout-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-card">
-      <div class="modal-header">
-        <div>
-          <div id="modal-date-badge" class="modal-meta"></div>
-          <h2 id="modal-title">Workout Title</h2>
-          <p id="modal-subtitle" class="modal-sub"></p>
-        </div>
-        <button type="button" id="modal-close-btn" class="btn btn-icon" aria-label="Close">✕</button>
-      </div>
-      <div id="modal-body" class="modal-body"></div>
-      <div class="modal-footer">
-        <label class="toggle-row">
-          <input type="checkbox" id="modal-completed-check" />
-          <span>Mark Workout Completed</span>
+<div class="shell">
+
+  <!-- ============== SIDEBAR ============== -->
+  <aside class="sidebar" id="sidebar">
+    <div class="row no-print" style="margin-bottom:10px">
+      <button class="btn sm" id="sb-close">Close</button>
+      <button class="btn sm" id="reset-btn">Reset to defaults</button>
+    </div>
+
+    <details class="sect" open>
+      <summary>Method <span class="tagmini" id="sum-method"></span></summary>
+      <div class="body">
+        <label class="fld"><span class="lbl">Filter by family</span>
+          <select id="fam-sel"></select>
         </label>
-        <div class="modal-footer-right">
-          <button type="button" id="modal-save-log-btn" class="btn btn-primary btn-sm">Save Log</button>
+        <div class="mgrid" id="method-cards" style="grid-template-columns:1fr"></div>
+        <div id="variant-box" class="hidden" style="margin-top:10px">
+          <label class="fld"><span class="lbl">Variant</span><select id="variant-sel"></select></label>
+          <div class="small muted" id="variant-note"></div>
         </div>
+      </div>
+    </details>
+
+    <details class="sect" open>
+      <summary>Fitness &amp; zones <span class="tagmini" id="sum-fitness"></span></summary>
+      <div class="body">
+        <label class="fld"><span class="lbl">Recent race distance</span><select id="race-dist"></select></label>
+        <div id="custom-dist-box" class="hidden">
+          <label class="fld"><span class="lbl">Custom distance (metres)</span><input type="number" id="custom-dist" min="200" step="100" value="10000"></label>
+        </div>
+        <label class="fld"><span class="lbl">Race time (h : m : s)</span>
+          <div class="row">
+            <input type="number" id="race-h" min="0" max="12" placeholder="h">
+            <input type="number" id="race-m" min="0" max="59" placeholder="m">
+            <input type="number" id="race-s" min="0" max="59" placeholder="s">
+          </div>
+        </label>
+        <label class="fld"><span class="lbl">Sex (used only by the Tinman rating)</span>
+          <select id="sex-sel"><option value="m">Male</option><option value="f">Female</option></select>
+        </label>
+        <label class="fld"><span class="lbl">LTHR — lactate-threshold heart rate (bpm)</span><input type="number" id="lthr" min="110" max="220" value="178"></label>
+
+        <hr>
+        <label class="fld"><span class="lbl">Pace zone source</span><select id="pace-src"></select></label>
+        <div class="small muted" id="pace-src-note" style="margin-bottom:8px"></div>
+        <label class="fld"><span class="lbl">Heart-rate zone source</span><select id="hr-src"></select></label>
+        <div class="small muted" id="hr-src-note"></div>
+        <div id="manual-pace-box" class="hidden" style="margin-top:10px">
+          <button class="btn sm" id="seed-pace">Seed from current source</button>
+          <div id="manual-pace-editor" style="margin-top:8px"></div>
+        </div>
+        <div id="manual-hr-box" class="hidden" style="margin-top:10px">
+          <button class="btn sm" id="seed-hr">Seed from current source</button>
+          <div id="manual-hr-editor" style="margin-top:8px"></div>
+        </div>
+      </div>
+    </details>
+
+    <details class="sect" open>
+      <summary>Schedule <span class="tagmini" id="sum-sched"></span></summary>
+      <div class="body">
+        <div class="seg" id="mode-seg" style="margin-bottom:11px;width:100%">
+          <button data-mode="continuous" class="on" style="flex:1">Continuous</button>
+          <button data-mode="race" style="flex:1">Target a race</button>
+        </div>
+        <label class="fld"><span class="lbl">Start date</span><input type="date" id="start-date"></label>
+
+        <div id="cont-box">
+          <label class="fld"><span class="lbl">Duration</span>
+            <div class="row">
+              <input type="number" id="dur-val" min="1" max="104" value="12">
+              <select id="dur-unit"><option value="weeks">weeks</option><option value="months">months</option></select>
+            </div>
+          </label>
+        </div>
+
+        <div id="race-box" class="hidden">
+          <label class="fld"><span class="lbl">Race date</span><input type="date" id="race-date"></label>
+          <label class="fld"><span class="lbl">Race distance</span><select id="target-race"></select></label>
+          <label class="fld"><span class="lbl">Taper</span>
+            <div class="seg" style="width:100%" id="taper-seg">
+              <button data-taper="suggested" class="on" style="flex:1">Suggested</button>
+              <button data-taper="custom" style="flex:1">Custom</button>
+            </div>
+          </label>
+          <label class="fld hidden" id="taper-days-box"><span class="lbl">Taper length (days)</span><input type="number" id="taper-days" min="3" max="35" value="14"></label>
+          <div class="notice info small" id="taper-note"></div>
+        </div>
+
+        <hr>
+        <label class="fld"><span class="lbl">Rest day</span><select id="rest-day"></select></label>
+        <label class="fld"><span class="lbl">Long run day</span><select id="long-day"></select></label>
+        <label class="fld"><span class="lbl">Weekday session length (min)</span><input type="number" id="weekday-min" min="25" max="150" value="62"></label>
+        <label class="fld"><span class="lbl">Long run length (min)</span><input type="number" id="long-min" min="45" max="300" value="122"></label>
+        <label class="fld"><span class="lbl">Deload week</span>
+          <select id="deload"><option value="0">None — every week is a full week</option><option value="3">Every 3rd week</option><option value="4">Every 4th week</option><option value="5">Every 5th week</option><option value="6">Every 6th week</option></select>
+        </label>
+      </div>
+    </details>
+
+    <details class="sect">
+      <summary>Options <span class="tagmini" id="sum-opts"></span></summary>
+      <div class="body">
+        <label class="chk"><input type="checkbox" id="opt-hills"><span><span class="t">Exclude hill work</span><span class="d">Hill-only sessions are replaced by the nearest flat stimulus, not silently kept.</span></span></label>
+        <label class="chk"><input type="checkbox" id="opt-strength"><span><span class="t">Include strength &amp; plyometrics</span><span class="d">Heavy lifting after quality runs, plyometrics on an easy day. Suppressed in the 10 days before a race.</span></span></label>
+        <label class="fld"><span class="lbl">Conditions</span><select id="weather"></select></label>
+        <div class="small muted" id="weather-note"></div>
+      </div>
+    </details>
+  </aside>
+
+  <!-- ============== MAIN ============== -->
+  <main class="main">
+    <div class="wrap">
+      <div class="tabs no-print" id="tabs">
+        <button data-tab="plan" class="on">Plan</button>
+        <button data-tab="zones">Zones</button>
+        <button data-tab="methods">Methods</button>
+        <button data-tab="workouts">Workouts</button>
+        <button data-tab="analytics">Analytics</button>
+        <button data-tab="about">About</button>
+      </div>
+
+      <section id="tab-plan"></section>
+      <section id="tab-zones" class="hidden"></section>
+      <section id="tab-methods" class="hidden"></section>
+      <section id="tab-workouts" class="hidden"></section>
+      <section id="tab-analytics" class="hidden"></section>
+      <section id="tab-about" class="hidden"></section>
+    </div>
+  </main>
+</div>
+
+<!-- session detail -->
+<div class="ovl" id="ovl" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ovl-title">
+    <div class="mh">
+      <div style="flex:1 1 auto;min-width:0">
+        <h3 id="ovl-title">Session</h3>
+        <div class="small muted" id="ovl-sub"></div>
+      </div>
+      <button class="btn icon" id="ovl-close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="mb" id="ovl-body"></div>
+    <div class="mf">
+      <button class="btn" id="ovl-revert">Revert to scheduled</button>
+      <button class="btn primary" id="ovl-done">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- export menu -->
+<div class="ovl" id="exp-ovl" hidden>
+  <div class="modal" style="width:min(460px,100%)">
+    <div class="mh"><h3 style="flex:1">Export</h3><button class="btn icon" id="exp-close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+    <div class="mb">
+      <div class="altlist">
+        <button class="alt" id="exp-ics" style="text-align:left;cursor:pointer"><div><div class="at">Calendar (.ics)</div><div class="aw">One all-day event per session, with the full structure, paces, heart rates and recovery instructions in the description. Imports into Google Calendar, Apple Calendar and Outlook.</div></div></button>
+        <button class="alt" id="exp-csv" style="text-align:left;cursor:pointer"><div><div class="at">Spreadsheet (.csv)</div><div class="aw">One row per session with volume, quality minutes, dose verdict and intensity split — ready for a training log.</div></div></button>
+        <button class="alt" id="exp-txt" style="text-align:left;cursor:pointer"><div><div class="at">Plain text (.txt)</div><div class="aw">The whole plan written out, including the zone table. Good for printing or pasting into notes.</div></div></button>
+        <button class="alt" id="exp-json" style="text-align:left;cursor:pointer"><div><div class="at">Settings (.json)</div><div class="aw">Your configuration and every session you have swapped or edited, so you can reload it later or on another device.</div></div></button>
+        <label class="alt" style="cursor:pointer"><div><div class="at">Load settings…</div><div class="aw">Restore a previously exported .json file.</div><input type="file" id="imp-json" accept="application/json,.json" style="margin-top:6px"></div></label>
+        <button class="alt" id="exp-print" style="text-align:left;cursor:pointer"><div><div class="at">Print</div><div class="aw">Print the plan as it is shown, with the controls removed.</div></div></button>
       </div>
     </div>
   </div>
+</div>
 
-  <div id="toast-container" class="toast-container"></div>
-
-  <script type="module" src="./js/app.js"></script>
+<script src="js/util.js"></script>
+<script src="js/mcmillan-data.js"></script>
+<script src="js/pace-engine.js"></script>
+<script src="js/zones.js"></script>
+<script src="js/library.js"></script>
+<script src="js/methods.js"></script>
+<script src="js/planner.js"></script>
+<script src="js/export.js"></script>
+<script src="js/app.js"></script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+}
+</script>
 </body>
 </html>

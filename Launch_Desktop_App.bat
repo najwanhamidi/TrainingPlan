@@ -1,8 +1,6 @@
 @echo off
 cd /d "%~dp0"
-where pythonw >nul 2>nul
-if %errorlevel%==0 (
-  start "" pythonw "%~dp0desktop\app.py"
-) else (
-  python "%~dp0desktop\app.py"
-)
+where py >nul 2>nul && (py desktop\app.py & goto :eof)
+where python >nul 2>nul && (python desktop\app.py & goto :eof)
+echo Python 3 was not found. Install it from https://www.python.org/downloads/ and tick "Add Python to PATH".
+pause

@@ -1,5 +1,5 @@
 /* Offline cache. Bump CACHE on every release so clients refresh. */
-const CACHE = 'evergreen-run-planner-v2.6.0';
+const CACHE = 'evergreen-run-planner-v2.6.1';
 const ASSETS = [
   './', './index.html', './css/app.css',
   './js/util.js', './js/mcmillan-data.js', './js/pace-engine.js', './js/zones.js',

@@ -1102,6 +1102,36 @@ t('text that would break the XML is escaped', () => {
   ok(x.indexOf('<b>') === -1, 'raw markup survived');
 });
 
+
+t('a single session can be exported on its own', () => {
+  const p = Pl.plan(baseState, Zres);
+  const w = p.weeks[1];
+  const d = w.days.find((x) => x.sessions.some((s) => s.quality > 0));
+  const s = d.sessions[0];
+
+  // the shape the session menu hands to the calendar exporter
+  const one = { weeks: [{ index: w.index, label: w.label, load: w.load, days: [{ iso: d.iso, dow: d.dow, role: d.role, sessions: [s] }] }], method: p.method, totalWeeks: 1 };
+  const ics = Ex.toICS(one, baseState);
+  eq((ics.match(/BEGIN:VEVENT/g) || []).length, 1, 'expected exactly one event');
+  ok(ics.indexOf('DTSTART;VALUE=DATE:' + d.iso.replace(/-/g, '')) > 0, 'wrong date');
+  ok(/END:VCALENDAR\s*$/.test(ics), 'calendar not closed');
+
+  // and the two device formats for the same session
+  const wk = DX.icuWorkout(s, Zres, { unit: 'km', lthr: baseState.lthr });
+  ok(wk.name && wk.description.split('\n').some((l) => l.startsWith('- ')), 'no steps in the single-session workout');
+  const xml = DX.qzXML(s, Zres, baseState, {});
+  eq((xml.match(/<row /g) || []).length, s.segments.filter((g) => g.phase !== 'LBL').length);
+});
+t('a rest day exports nothing rather than an empty file', () => {
+  const p = Pl.plan(baseState, Zres);
+  let rest = null;
+  p.weeks[0].days.forEach((d) => d.sessions.forEach((s) => {
+    if (!(s.segments || []).filter((g) => g.phase !== 'LBL' && g.min > 0).length) rest = s;
+  }));
+  ok(rest, 'no rest day in the plan to test');
+  eq(DX.qzFiles({ weeks: [{ index: 0, label: 'x', load: {}, days: [{ iso: '2026-01-01', dow: 1, sessions: [rest] }] }] }, baseState, Zres, {}).length, 0);
+});
+
 /* ================= exports ================= */
 t('ICS output is well formed', () => {
   const p = Pl.plan(baseState, Zres);

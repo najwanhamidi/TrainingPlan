@@ -51,6 +51,27 @@
     checkHr: 0,
     checkMin: 20,
     excludeHills: false,
+    /* Export preferences are sticky: the options panel and the per-session
+     * menu are two ways into the same settings, and a belt's top speed is
+     * not something anyone wants to retype per workout. */
+    icuTarget: 'pace',
+    icuPaceStyle: 'percent',
+    icuRangeStyle: 'range',
+    icuPad: 0,
+    icuEasy: false,
+    icuCues: true,
+    icuNotes: true,
+    icuDist: true,
+    qzMax: 20,
+    qzStep: 0.1,
+    qzOverspeed: 'cap',
+    qzRest: 'prescribed',
+    qzWalk: 5,
+    qzIncl: 0,
+    qzFan: 0,
+    qzLoop: 10,
+    qzForce: true,
+    qzDevice: true,
     includeStrength: false,
     overrides: {},
     tab: 'plan'
@@ -463,6 +484,7 @@
     const s = d.sessions[si];
     if (!s) return;
     modalCtx = { wi, iso, si, key: s.key, templateId: s.id, slotMin: s.slotMin || S.weekdayMin, when: s.when };
+    $('ovl-expmenu').hidden = true;
     $('ovl-title').textContent = (s.when ? s.when + ' — ' : '') + s.title;
     $('ovl-sub').textContent = U.fmtDate(iso) + ' · ' + s.stimulusLabel + (s.family ? ' · ' + s.family : '') + (s.src ? ' · ' + s.src : '');
     $('ovl-body').innerHTML = sessionBody(s, d, w);
@@ -590,6 +612,7 @@
     save();
     recompute();
     renderActiveTab();
+    $('ovl-expmenu').hidden = true;        // it described the session just replaced
     const w = plan.weeks[modalCtx.wi];
     const d = w.days.find((x) => x.iso === modalCtx.iso);
     const s = d && d.sessions[modalCtx.si];
@@ -1289,7 +1312,10 @@
     $('ovl').onclick = (e) => { if (e.target === $('ovl')) $('ovl').hidden = true; };
     $('ovl-revert').onclick = () => { if (modalCtx) { delete S.overrides[modalCtx.key]; rerenderModal(); } };
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { $('ovl').hidden = true; $('exp-ovl').hidden = true; $('icu-ovl').hidden = true; $('qz-ovl').hidden = true; }
+      if (e.key === 'Escape') {
+        if (!$('ovl-expmenu').hidden) { $('ovl-expmenu').hidden = true; return; }
+        $('ovl').hidden = true; $('exp-ovl').hidden = true; $('icu-ovl').hidden = true; $('qz-ovl').hidden = true;
+      }
     });
 
     $('export-btn').onclick = () => { $('exp-ovl').hidden = false; };
@@ -1315,17 +1341,41 @@
 
     function icuOpts() {
       return {
-        unit: S.unit,
-        lthr: S.lthr,
-        target: $('icu-target').value,
-        paceStyle: $('icu-pacestyle').value,
-        rangeStyle: $('icu-rangestyle').value,
-        padSec: Number($('icu-pad').value) || 0,
-        easyTargets: $('icu-easy').checked,
-        cues: $('icu-cues').checked,
-        notes: $('icu-notes').checked,
-        useDistance: $('icu-dist').checked
+        unit: S.unit, lthr: S.lthr,
+        target: S.icuTarget, paceStyle: S.icuPaceStyle, rangeStyle: S.icuRangeStyle,
+        padSec: Number(S.icuPad) || 0, easyTargets: !!S.icuEasy,
+        cues: !!S.icuCues, notes: !!S.icuNotes, useDistance: !!S.icuDist
       };
+    }
+
+    const ICU_FIELDS = [
+      ['icu-target', 'icuTarget', 'value'], ['icu-pacestyle', 'icuPaceStyle', 'value'],
+      ['icu-rangestyle', 'icuRangeStyle', 'value'], ['icu-pad', 'icuPad', 'num'],
+      ['icu-easy', 'icuEasy', 'check'], ['icu-cues', 'icuCues', 'check'],
+      ['icu-notes', 'icuNotes', 'check'], ['icu-dist', 'icuDist', 'check']
+    ];
+    const QZ_FIELDS = [
+      ['qz-max', 'qzMax', 'num'], ['qz-step', 'qzStep', 'num'], ['qz-overspeed', 'qzOverspeed', 'value'],
+      ['qz-rest', 'qzRest', 'value'], ['qz-walk', 'qzWalk', 'num'], ['qz-incl', 'qzIncl', 'num'],
+      ['qz-fan', 'qzFan', 'num'], ['qz-loop', 'qzLoop', 'num'],
+      ['qz-force', 'qzForce', 'check'], ['qz-device', 'qzDevice', 'check']
+    ];
+    function syncFromState(fields) {
+      fields.forEach(([id, key, kind]) => {
+        const el = $(id);
+        if (kind === 'check') el.checked = !!S[key]; else el.value = S[key];
+      });
+    }
+    function bindFields(fields, render) {
+      fields.forEach(([id, key, kind]) => {
+        const el = $(id);
+        const read = () => {
+          S[key] = kind === 'check' ? el.checked : kind === 'num' ? Number(el.value) : el.value;
+          save(); render();
+        };
+        el.onchange = read;
+        if (el.type === 'number') el.oninput = read;
+      });
     }
 
     function renderICU() {
@@ -1358,18 +1408,11 @@
 
     function qzOpts() {
       return {
-        maxSpeed: Number($('qz-max').value) || 20,
-        step: Number($('qz-step').value) || 0.1,
-        minSpeed: 1,
-        inclination: Number($('qz-incl').value) || 0,
-        setInclination: true,
-        forcespeed: $('qz-force').checked,
-        looptimehr: Number($('qz-loop').value) || 10,
-        restMode: $('qz-rest').value,
-        walkSpeed: Number($('qz-walk').value) || 5,
-        fanspeed: Number($('qz-fan').value) || 0,
-        overspeed: $('qz-overspeed').value,
-        device: $('qz-device').checked
+        maxSpeed: Number(S.qzMax) || 20, step: Number(S.qzStep) || 0.1, minSpeed: 1,
+        inclination: Number(S.qzIncl) || 0, setInclination: true,
+        forcespeed: !!S.qzForce, looptimehr: Number(S.qzLoop) || 10,
+        restMode: S.qzRest, walkSpeed: Number(S.qzWalk) || 5,
+        fanspeed: Number(S.qzFan) || 0, overspeed: S.qzOverspeed, device: !!S.qzDevice
       };
     }
 
@@ -1392,18 +1435,18 @@
       $('qz-prev').textContent = s ? DX.qzXML(s, zones, planState(), o) : '';
     }
 
-    const openPanel = (id, render) => { $('exp-ovl').hidden = true; $(id).hidden = false; render(); };
-    $('exp-icu').onclick = () => openPanel('icu-ovl', renderICU);
-    $('exp-qz').onclick = () => openPanel('qz-ovl', renderQZ);
+    const openPanel = (id, render, fields) => {
+      $('exp-ovl').hidden = true; syncFromState(fields); $(id).hidden = false; render();
+    };
+    $('exp-icu').onclick = () => openPanel('icu-ovl', renderICU, ICU_FIELDS);
+    $('exp-qz').onclick = () => openPanel('qz-ovl', renderQZ, QZ_FIELDS);
     $('icu-close').onclick = () => { $('icu-ovl').hidden = true; };
     $('qz-close').onclick = () => { $('qz-ovl').hidden = true; };
     $('icu-ovl').onclick = (e) => { if (e.target === $('icu-ovl')) $('icu-ovl').hidden = true; };
     $('qz-ovl').onclick = (e) => { if (e.target === $('qz-ovl')) $('qz-ovl').hidden = true; };
 
-    ['icu-target', 'icu-pacestyle', 'icu-rangestyle', 'icu-pad', 'icu-easy', 'icu-cues', 'icu-notes', 'icu-dist']
-      .forEach((id) => { $(id).onchange = renderICU; });
-    ['qz-max', 'qz-step', 'qz-overspeed', 'qz-rest', 'qz-walk', 'qz-incl', 'qz-fan', 'qz-loop', 'qz-force', 'qz-device']
-      .forEach((id) => { $(id).onchange = renderQZ; $(id).oninput = renderQZ; });
+    bindFields(ICU_FIELDS, renderICU);
+    bindFields(QZ_FIELDS, renderQZ);
 
     $('icu-dl-text').onclick = () => {
       Ex.download('intervals-icu-workouts.md', 'text/markdown', DX.icuPlanText(plan, planState(), zones, icuOpts()));
@@ -1442,6 +1485,102 @@
         'Load a file by copying it into qdomyos-zwift\'s training-program folder and',
         'choosing it from the app.'].join('\n');
     }
+
+
+    /* ---------- per-session export ---------- */
+
+    function currentSession() {
+      if (!modalCtx) return null;
+      const w = plan.weeks[modalCtx.wi];
+      const d = w && w.days.find((x) => x.iso === modalCtx.iso);
+      return d ? { s: d.sessions[modalCtx.si], d, w } : null;
+    }
+
+    function sessionFileStem() {
+      const c = currentSession();
+      return c ? c.d.iso + '_' + DX.slug(c.s.title) : 'session';
+    }
+
+    /* Clipboard first: the intervals.icu workout builder is a paste target,
+     * so a file would only be a detour. Falls back to a prompt where the
+     * clipboard API is unavailable or refused. */
+    function copyText(text, btn, label) {
+      const done = () => {
+        if (!btn) return;
+        const was = btn.innerHTML;
+        btn.innerHTML = '<strong>' + label + '</strong>';
+        setTimeout(() => { btn.innerHTML = was; }, 1400);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, () => window.prompt('Copy the workout:', text));
+      } else {
+        window.prompt('Copy the workout:', text);
+      }
+    }
+
+    function buildSessionMenu() {
+      const c = currentSession();
+      const menu = $('ovl-expmenu');
+      if (!c) { menu.hidden = true; return; }
+      const steps = (c.s.segments || []).filter((g) => g.phase !== 'LBL' && g.min > 0);
+      const o = qzOpts();
+      const warn = steps.some((g) => g.paceSec > 0 && 3600 / g.paceSec > o.maxSpeed + 1e-9);
+
+      const item = (id, title, desc) => '<button type="button" data-act="' + id + '"><strong>' + title + '</strong><span class="d">' + desc + '</span></button>';
+      let html = '';
+      if (!steps.length) {
+        html = '<div class="note">A rest day has nothing to export. Enjoy it.</div>';
+      } else {
+        html += item('copy-icu', 'Copy intervals.icu workout', 'Straight to the clipboard, ready to paste into the workout builder.');
+        html += item('dl-icu', 'Download intervals.icu workout (.txt)', 'The same text as a file.');
+        html += item('dl-qz', 'Download treadmill program (.xml)', 'For qdomyos-zwift, at ' + o.maxSpeed + ' km/h belt max' + (warn ? ' — this session has segments above that' : '') + '.');
+        html += item('dl-ics', 'Add to calendar (.ics)', 'This one session, with its full structure in the description.');
+        html += '<div class="sep"></div>';
+        html += item('opt-icu', 'intervals.icu options…', 'Targets, ranges, and which steps carry them.');
+        html += item('opt-qz', 'Treadmill options…', 'Belt speed, increment, incline and recovery handling.');
+        html += '<div class="note">These use the same settings as the main export menu, so changing them here changes them everywhere.</div>';
+      }
+      menu.innerHTML = html;
+
+      Array.prototype.forEach.call(menu.querySelectorAll('[data-act]'), (btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const cur = currentSession();
+          if (!cur) return;
+          const act = btn.getAttribute('data-act');
+          const stem = sessionFileStem();
+          if (act === 'copy-icu') {
+            copyText(DX.icuWorkout(cur.s, zones, icuOpts()).description, btn, 'Copied');
+            return;                                  // leave the menu open: copying is not navigation
+          }
+          if (act === 'dl-icu') {
+            const wk = DX.icuWorkout(cur.s, zones, icuOpts());
+            Ex.download(stem + '.txt', 'text/plain', wk.name + '\n\n' + wk.description);
+          } else if (act === 'dl-qz') {
+            Ex.download(stem + '.xml', 'application/xml', DX.qzXML(cur.s, zones, planState(), qzOpts()));
+          } else if (act === 'dl-ics') {
+            const one = { weeks: [{ index: cur.w.index, label: cur.w.label, load: cur.w.load, days: [{ iso: cur.d.iso, dow: cur.d.dow, role: cur.d.role, sessions: [cur.s] }] }], method: plan.method, totalWeeks: 1 };
+            Ex.download(stem + '.ics', 'text/calendar', Ex.toICS(one, planState()));
+          } else if (act === 'opt-icu') {
+            menu.hidden = true; openPanel('icu-ovl', renderICU, ICU_FIELDS);
+          } else if (act === 'opt-qz') {
+            menu.hidden = true; openPanel('qz-ovl', renderQZ, QZ_FIELDS);
+          }
+          menu.hidden = true;
+        };
+      });
+      menu.hidden = false;
+    }
+
+    $('ovl-export').onclick = (e) => {
+      e.stopPropagation();
+      if (!$('ovl-expmenu').hidden) { $('ovl-expmenu').hidden = true; return; }
+      buildSessionMenu();
+    };
+    document.addEventListener('click', (e) => {
+      const m = $('ovl-expmenu');
+      if (!m.hidden && !m.contains(e.target) && e.target !== $('ovl-export')) m.hidden = true;
+    });
 
     $('exp-print').onclick = () => { $('exp-ovl').hidden = true; setTimeout(() => window.print(), 120); };
     $('imp-json').onchange = (e) => {

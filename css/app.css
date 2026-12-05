@@ -352,3 +352,20 @@ table.t th.rot { text-align: center; }
 @media (max-width: 480px) { .grid2 { grid-template-columns: 1fr; } }
 .panelnote { background: var(--panel-2); border: 1px solid var(--line-soft); border-radius: 8px; padding: 10px 12px; line-height: 1.5; }
 .modal .mb label > .small.muted { margin: -6px 0 12px; }
+
+/* Menu hung off a button inside a modal footer. */
+.popmenu {
+  position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 30;
+  min-width: 288px; max-width: min(360px, 86vw);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.18); padding: 5px; text-align: left;
+}
+.popmenu button {
+  display: block; width: 100%; text-align: left; background: none; border: 0;
+  padding: 8px 10px; border-radius: 7px; cursor: pointer; color: var(--ink);
+  font: inherit; font-size: 12.5px;
+}
+.popmenu button:hover { background: var(--panel-2); }
+.popmenu button .d { display: block; font-size: 11px; color: var(--ink-3); margin-top: 1px; line-height: 1.4; }
+.popmenu .sep { height: 1px; background: var(--line-soft); margin: 5px 4px; }
+.popmenu .note { padding: 6px 10px 7px; font-size: 11px; color: var(--ink-3); line-height: 1.45; }

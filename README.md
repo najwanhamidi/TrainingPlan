@@ -233,6 +233,14 @@ The options are the ones that decide whether a session survives the trip to a be
 
 Whatever you choose, the export tells you which sessions it changed and by how much, rather than quietly handing you a slower workout.
 
+### One session at a time
+
+Open any workout and there is an **Export this session** menu in its footer. Most of the time that is what you actually want — you are about to run Tuesday's session, not re-import sixteen weeks.
+
+It copies the intervals.icu workout **straight to the clipboard**, because the workout builder is a paste target and a file would only be a detour; or gives you the same text as a file, the treadmill XML, or a one-event `.ics`. Rest days say so instead of handing you an empty file.
+
+The options are the same ones, stored once and shared: set your belt's top speed here and the whole-plan export already knows it, and the other way round. Both option panels are reachable from the session menu too.
+
 The zip is written by a small store-only zip encoder in `export-devices.js`, so the app still has no dependencies.
 
 ---
@@ -292,7 +300,7 @@ Open the live site and use *Add to Home Screen*. It installs as a PWA and works 
 node tests/run.js
 ```
 
-114 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides, and every export format including the intervals.icu step syntax, the treadmill XML shape and the zip encoder. CI runs them on every push before deploying.
+116 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides, and every export format including the intervals.icu step syntax, the treadmill XML shape and the zip encoder. CI runs them on every push before deploying.
 
 ---
 

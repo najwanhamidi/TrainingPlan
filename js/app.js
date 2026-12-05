@@ -40,6 +40,15 @@
     weekdayMin: 62,
     longMin: 122,
     deloadEvery: 0,
+    raceDate1: '',
+    race2Date: '',
+    weeklyTarget: 0,
+    weeklyTargetUnit: 'km',
+    volumeMode: 'inform',
+    progression: 'off',
+    checkPace: '',
+    checkHr: 0,
+    checkMin: 20,
     excludeHills: false,
     includeStrength: false,
     overrides: {},
@@ -104,6 +113,8 @@
 
     $('hr-src').innerHTML = Z.HR_SOURCES.map((s) => '<option value="' + s.id + '">' + esc(s.name) + '</option>').join('');
     $('weather').innerHTML = Z.WEATHER.map((w) => '<option value="' + w.id + '">' + esc(w.label) + '</option>').join('');
+    $('progression').innerHTML = Object.keys(Pl.PROGRESSION).map((k) =>
+      '<option value="' + k + '">' + esc(Pl.PROGRESSION[k].label) + '</option>').join('');
 
     const dayOpts = U.DAY_NAMES.map((n, i) => '<option value="' + i + '">' + n + '</option>').join('');
     $('rest-day').innerHTML = dayOpts;
@@ -233,9 +244,34 @@
     const rr = Pl.RACES.find((x) => x.id === S.raceId);
     $('taper-note').innerHTML = '<span class="ic">i</span><span>' + esc((plan.taperDays || 0) + '-day taper. ' + (rr ? rr.note : '')) + '</span>';
 
+    $('race-date-1').value = S.raceDate1 || '';
+    $('race2-date').value = S.race2Date || '';
+    $('vol-target').value = S.weeklyTarget || '';
+    $('vol-unit').value = S.weeklyTargetUnit;
+    $('vol-mode').value = S.volumeMode;
+    $('progression').value = S.progression;
+    $('prog-note').textContent = (Pl.PROGRESSION[S.progression] || {}).note || '';
+    if (plan.volumeFit) {
+      const vf = plan.volumeFit;
+      $('vol-note').textContent = 'Weekday slots solved to ' + vf.weekdayMin + ' min (you had ' + vf.from + '), giving about ' +
+        Math.round(vf.achieved) + ' ' + vf.unit + ' a week.' +
+        (vf.clamped ? ' That is as ' + (vf.clamped === 'high' ? 'high' : 'low') + ' as the slot length goes — change the long run or the number of run days to get closer.' : '');
+    } else if (S.weeklyTarget > 0) {
+      $('vol-note').textContent = 'Plan averages ' + (S.weeklyTargetUnit === 'min' ? plan.summary.avgMin + ' min' : plan.summary.avgKm + ' km') +
+        ' against your ' + S.weeklyTarget + ' ' + S.weeklyTargetUnit + '.';
+    } else {
+      $('vol-note').textContent = 'Leave blank and volume is simply whatever the slot lengths produce. Setting it in minutes is safer than kilometres, because the kilometre figure depends on the pace model being right.';
+    }
+
     $('rest-day').value = S.restDay;
     $('long-day').value = S.longDay;
-    $('weekday-min').value = S.weekdayMin;
+    const solving = !!plan.volumeFit;
+    $('weekday-min').value = solving ? plan.volumeFit.weekdayMin : S.weekdayMin;
+    $('weekday-min').disabled = solving;
+    $('weekday-min').title = solving ? 'Solved from your weekly volume target. Switch the volume setting back to "just warn me" to set this yourself.' : '';
+    const wdLbl = $('weekday-min').closest('label');
+    if (wdLbl) wdLbl.querySelector('.lbl').innerHTML = 'Weekday session length (min)' +
+      (solving ? ' <span class="pill accent">solved</span>' : '');
     $('long-min').value = S.longMin;
     $('deload').value = String(S.deloadEvery);
     $('opt-hills').checked = !!S.excludeHills;
@@ -314,7 +350,17 @@
       kpi(plan.totalWeeks + (plan.totalWeeks === 1 ? ' week' : ' weeks'), plan.mode === 'race' ? 'To race day' : 'Plan length') +
       kpi(Math.round(sum.tid.easy) + '/' + Math.round(sum.tid.mod) + '/' + Math.round(sum.tid.hard), 'Easy / mod / hard %') +
       kpi((Meth.TID[sum.shape] || {}).label, 'Resulting shape') +
+      (sum.load ? kpi(sum.load.avg, 'Avg weekly load') : '') +
       '</div>';
+    if (plan.volumeFit) {
+      const vf = plan.volumeFit;
+      h += '<div class="notice info"><span class="ic">i</span><span>Weekday slots solved to <strong>' + vf.weekdayMin + ' min</strong> to hit your ' +
+        vf.requested + ' ' + esc(vf.unit) + ' a week' + (vf.clamped ? ', which is as far as the slot length goes' : '') + '.</span></div>';
+    }
+    if (S.progression !== 'off') {
+      h += '<div class="notice info"><span class="ic">i</span><span>' + esc((Pl.PROGRESSION[S.progression] || {}).label) + ' — ' +
+        esc((Pl.PROGRESSION[S.progression] || {}).note) + ' Sessions stop growing once their dose reaches the top of its effective range.</span></div>';
+    }
 
     if (sum.notices.length) {
       h += '<div class="no-print">' + sum.notices.map((n) => '<div class="notice ' + (n.level === 'warn' ? 'warn' : 'info') + '"><span class="ic">' + (n.level === 'warn' ? '!' : 'i') + '</span><span>' + esc(n.text) + '</span></div>').join('') + '</div>';
@@ -586,6 +632,39 @@
     });
     h += '</tbody></table></div></div></div>';
 
+    // zone reconciliation
+    h += '<div class="card"><div class="hd"><div style="flex:1"><h3>Check your zones against a real run</h3>' +
+      '<div class="small muted">Paces come from a race, heart-rate bands come from your LTHR, and nothing else in this app checks that the two agree. One steady effort is enough to find out.</div></div></div><div class="bd">' +
+      '<div class="row" style="max-width:560px;margin-bottom:10px">' +
+      '<label class="fld" style="margin:0"><span class="lbl">Average pace (m:ss per ' + (un === 'mi' ? 'mile' : 'km') + ')</span>' +
+      '<input type="text" class="mono" id="chk-pace" placeholder="4:30" value="' + esc(S.checkPace || '') + '"></label>' +
+      '<label class="fld" style="margin:0"><span class="lbl">Average heart rate</span>' +
+      '<input type="number" id="chk-hr" placeholder="168" value="' + (S.checkHr || '') + '"></label>' +
+      '<label class="fld" style="margin:0"><span class="lbl">Minutes of steady running</span>' +
+      '<input type="number" id="chk-min" value="' + (S.checkMin || 20) + '"></label>' +
+      '</div>';
+    const obsPace = U.parseClock(S.checkPace || '');
+    const obsPaceSec = obsPace ? (un === 'mi' ? obsPace / U.MILE * 1000 : obsPace) : null;
+    const rec = (obsPaceSec && S.checkHr) ? Z.reconcile(zones, obsPaceSec, Number(S.checkHr), Number(S.checkMin) || null) : null;
+    if (!rec) {
+      h += '<p class="small muted" style="margin:0">Take the average pace and average heart rate from one continuous block of steady-to-threshold running — ten minutes or more, no surges. Enter them above.</p>';
+    } else if (rec.error || rec.outOfRange) {
+      h += '<div class="notice info"><span class="ic">i</span><span>' + esc(rec.error || rec.message) + '</span></div>';
+    } else {
+      const cls = rec.verdict === 'agree' ? 'good' : 'warn';
+      h += '<div class="notice ' + (rec.verdict === 'agree' ? 'info' : 'warn') + '"><span class="ic">' + (rec.verdict === 'agree' ? '✓' : '!') + '</span>' +
+        '<span><strong>' + esc(rec.headline) + '</strong><br>' + esc(rec.detail) + '</span></div>' +
+        '<div class="kpis" style="margin:10px 0">' +
+        kpi(U.fmtPace(rec.raceLt, un, false), 'Threshold from your race') +
+        kpi(U.fmtPace(rec.impliedLt, un, false), 'Threshold implied by this run') +
+        kpi((rec.deltaSec > 0 ? '+' : '') + Math.round(rec.deltaSec) + ' s/' + (un === 'mi' ? 'mi' : 'km'), 'Difference') +
+        kpi(Math.round(rec.hrPct * 100) + '%', 'of your LTHR') +
+        '</div>' +
+        '<div class="small muted"><strong>Before you act on it:</strong><ul style="margin:4px 0 0;padding-left:18px">' +
+        rec.caveats.map((c) => '<li>' + esc(c) + '</li>').join('') + '</ul></div>';
+    }
+    h += '</div></div>';
+
     // two-race fit
     if (zones.twoRace) {
       const tm = zones.twoRace.metrics;
@@ -712,6 +791,10 @@
     h += '</tbody></table></div></div><div class="bd small muted" style="padding-top:8px">The drift cap is the number not to exceed late in a session, when heart rate rises at constant pace. Crossing it means the session has changed intensity even though the watch pace has not.</div></div>';
 
     $('tab-zones').innerHTML = h;
+    const bindChk = (id, fn) => { const el = $(id); if (el) el.onchange = () => { fn(el.value); render(); }; };
+    bindChk('chk-pace', (v) => { S.checkPace = v; });
+    bindChk('chk-hr', (v) => { S.checkHr = U.clamp(Number(v) || 0, 0, 230); });
+    bindChk('chk-min', (v) => { S.checkMin = U.clamp(Number(v) || 20, 1, 300); });
   }
 
   /* ================================================================== *
@@ -940,8 +1023,9 @@
       if (pw.length <= 26 || i % 2 === 0) {
         axis += '<text x="' + (x + bw / 2) + '" y="' + (H - pad.b + 14) + '" font-size="10" text-anchor="middle" fill="currentColor" opacity=".55">' + (i + 1) + '</text>';
       }
-      if (w.load.kind !== 'normal') {
-        axis += '<text x="' + (x + bw / 2) + '" y="' + (H - pad.b + 26) + '" font-size="8.5" text-anchor="middle" fill="currentColor" opacity=".45">' + (w.load.kind === 'taper' ? 'T' : 'D') + '</text>';
+      const mark = { taper: 'T', deload: 'D', progress: 'P' }[w.load.kind];
+      if (mark) {
+        axis += '<text x="' + (x + bw / 2) + '" y="' + (H - pad.b + 26) + '" font-size="8.5" text-anchor="middle" fill="currentColor" opacity=".45">' + mark + '</text>';
       }
     });
     for (let g = 0; g <= 4; g++) {
@@ -962,6 +1046,45 @@
       '<div class="legend"><span><i style="background:#22c55e"></i>Easy ' + tid.easy.toFixed(1) + '%</span><span><i style="background:#f59e0b"></i>Moderate ' + tid.mod.toFixed(1) + '%</span><span><i style="background:#ef4444"></i>Hard ' + tid.hard.toFixed(1) + '%</span></div>' +
       '<p class="small muted" style="margin:10px 0 0">Worth keeping in perspective: the 2025 individual-participant network meta-analysis of 13 studies and 348 athletes found no significant difference in VO₂max or time-trial improvement between polarized and pyramidal distributions. The shape matters less than doing the easy running easily and the hard running at the right intensity.</p>' +
       '</div></div>';
+
+
+    // training load
+    const L = plan.summary.load;
+    if (L) {
+      const lw = L.perWeek;
+      const LW = 980, LH = 200, lp = { l: 46, r: 12, t: 12, b: 30 };
+      const maxL = Math.max.apply(null, lw.map((w) => Math.max(w.load, w.chronic))) * 1.12 || 1;
+      const bwl = (LW - lp.l - lp.r) / lw.length;
+      let bars = '', line = '', axis = '';
+      lw.forEach((w, i) => {
+        const x = lp.l + i * bwl;
+        const hgt = (LH - lp.t - lp.b) * (w.load / maxL);
+        const col = w.ramp != null && w.ramp > 10 ? '#f59e0b' : '#1d5bd6';
+        bars += '<rect x="' + (x + bwl * 0.16) + '" y="' + (LH - lp.b - hgt) + '" width="' + (bwl * 0.68) + '" height="' + Math.max(0, hgt) + '" fill="' + col + '" opacity=".85"><title>Week ' + (i + 1) + ': ' + w.load + ' rTSS</title></rect>';
+        const cy = LH - lp.b - (LH - lp.t - lp.b) * (w.chronic / maxL);
+        line += (i ? 'L' : 'M') + (x + bwl / 2) + ',' + cy + ' ';
+        if (lw.length <= 26 || i % 2 === 0) axis += '<text x="' + (x + bwl / 2) + '" y="' + (LH - lp.b + 14) + '" font-size="10" text-anchor="middle" fill="currentColor" opacity=".55">' + (i + 1) + '</text>';
+      });
+      for (let g = 0; g <= 3; g++) {
+        const y = LH - lp.b - (LH - lp.t - lp.b) * (g / 3);
+        axis += '<line x1="' + lp.l + '" x2="' + (LW - lp.r) + '" y1="' + y + '" y2="' + y + '" stroke="currentColor" opacity=".1"/>' +
+          '<text x="' + (lp.l - 6) + '" y="' + (y + 3) + '" font-size="10" text-anchor="end" fill="currentColor" opacity=".55">' + Math.round(maxL * g / 3) + '</text>';
+      }
+      h += '<div class="card"><div class="hd"><div style="flex:1"><h3>Training load</h3>' +
+        '<div class="small muted">Running training stress, computed from pace against your threshold of ' + esc(U.fmtPace(L.thresholdPace, S.unit, true)) +
+        '. An hour at threshold is 100 by definition. The line is the 42-day chronic load; amber bars rose more than 10% on the week before.</div></div></div>' +
+        '<div class="bd"><svg class="chart" viewBox="0 0 ' + LW + ' ' + LH + '" preserveAspectRatio="xMidYMid meet">' + axis + bars +
+        '<path d="' + line + '" fill="none" stroke="#ef4444" stroke-width="2" opacity=".85"/></svg>' +
+        '<div class="legend"><span><i style="background:#1d5bd6"></i>Weekly load</span><span><i style="background:#f59e0b"></i>Ramped over 10%</span><span><i style="background:#ef4444"></i>Chronic (42-day)</span></div>' +
+        '<div class="kpis" style="margin-top:12px">' +
+        kpi(L.avg, 'Average weekly load') +
+        kpi(L.peak, 'Peak week') +
+        kpi(Math.round(U.avg(lw.map((w) => w.qualityShare))) + '%', 'Load from quality work') +
+        kpi(U.round1(U.avg(lw.map((w) => w.monotony))), 'Average monotony') +
+        '</div>' +
+        '<p class="small muted" style="margin:10px 0 0">Monotony is the mean daily load divided by its spread across the week; above about 2.0 the days have become too alike. Foster linked high monotony combined with high load to poor adaptation. The acute-to-chronic ratio is shown in the table below as a description of how sharply load is changing — not as an injury prediction, since that use of it has been heavily criticised for the mathematical coupling between its own numerator and denominator.</p>' +
+        '</div></div>';
+    }
 
     // dose audit
     const doses = [];
@@ -995,11 +1118,16 @@
 
     // weekly table
     h += '<div class="card"><div class="hd"><h3>Week by week</h3></div><div class="bd tight"><div class="tbl-wrap"><table class="t"><thead><tr>' +
-      '<th>Week</th><th>Starting</th><th>Cycle</th><th>Load</th><th class="num">' + unitLbl + '</th><th class="num">Time</th><th class="num">Runs</th><th class="num">Quality min</th><th class="num">Easy %</th><th class="num">Mod %</th><th class="num">Hard %</th></tr></thead><tbody>' +
+      '<th>Week</th><th>Starting</th><th>Cycle</th><th>Adjustment</th><th class="num">' + unitLbl + '</th><th class="num">Time</th><th class="num">Runs</th><th class="num">Quality min</th><th class="num">rTSS</th><th class="num">Ramp %</th><th class="num">Mono</th><th class="num">A:C</th><th class="num">Easy %</th><th class="num">Hard %</th></tr></thead><tbody>' +
       pw.map((w) => '<tr><td>' + (w.index + 1) + '</td><td>' + U.fmtDate(w.startISO, 'short') + '</td><td class="small">' + esc(w.label) + '</td>' +
         '<td class="small">' + (w.load.label ? '<span class="pill ' + (w.load.kind === 'taper' ? 'accent' : 'warn') + '">' + esc(w.load.label) + '</span>' : '<span class="muted">full</span>') + '</td>' +
         '<td class="num">' + U.round1(conv(w.km)) + '</td><td class="num">' + U.fmtDuration(w.min) + '</td><td class="num">' + w.sessions + '</td>' +
-        '<td class="num">' + w.quality + '</td><td class="num">' + w.pct.easy.toFixed(0) + '</td><td class="num">' + w.pct.mod.toFixed(0) + '</td><td class="num">' + w.pct.hard.toFixed(0) + '</td></tr>').join('') +
+        '<td class="num">' + w.quality + '</td>' +
+        '<td class="num">' + (w.loadStats ? w.loadStats.load : '–') + '</td>' +
+        '<td class="num">' + (w.loadStats && w.loadStats.ramp != null ? (w.loadStats.ramp > 0 ? '+' : '') + w.loadStats.ramp : '–') + '</td>' +
+        '<td class="num">' + (w.loadStats ? w.loadStats.monotony : '–') + '</td>' +
+        '<td class="num">' + (w.loadStats && w.loadStats.ratio != null ? w.loadStats.ratio : '–') + '</td>' +
+        '<td class="num">' + w.pct.easy.toFixed(0) + '</td><td class="num">' + w.pct.hard.toFixed(0) + '</td></tr>').join('') +
       '</tbody></table></div></div></div>';
 
     $('tab-analytics').innerHTML = h;
@@ -1132,6 +1260,12 @@
     num('weekday-min', 'weekdayMin', 25, 150);
     num('long-min', 'longMin', 45, 300);
     $('deload').onchange = () => { S.deloadEvery = Number($('deload').value); render(); };
+    $('race-date-1').onchange = () => { S.raceDate1 = $('race-date-1').value; render(); };
+    $('race2-date').onchange = () => { S.race2Date = $('race2-date').value; render(); };
+    $('vol-target').onchange = () => { S.weeklyTarget = U.clamp(Number($('vol-target').value) || 0, 0, 400); render(); };
+    $('vol-unit').onchange = () => { S.weeklyTargetUnit = $('vol-unit').value; render(); };
+    $('vol-mode').onchange = () => { S.volumeMode = $('vol-mode').value; render(); };
+    $('progression').onchange = () => { S.progression = $('progression').value; render(); };
     $('opt-hills').onchange = () => { S.excludeHills = $('opt-hills').checked; S.overrides = {}; render(); };
     $('opt-strength').onchange = () => { S.includeStrength = $('opt-strength').checked; render(); };
     $('weather').onchange = () => { S.weather = $('weather').value; render(); };

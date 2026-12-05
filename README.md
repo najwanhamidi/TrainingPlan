@@ -173,6 +173,34 @@ Some sessions regulate themselves rather than following a fixed count. The Gersc
 
 ---
 
+## Load, volume and progression
+
+**Training load.** Every session is scored as running training stress, computed from pace against your threshold — no heart-rate data and no extra input required, because the segments already carry a pace and the zone engine already knows threshold pace. Intensity factor is `threshold pace ÷ segment pace`; load is `hours × IF² × 100`, so an hour at threshold is 100 by definition and a typical 62-minute sub-threshold single lands around 80.
+
+From that the app derives weekly load, a 42-day chronic load, week-on-week ramp rate, and **Foster's monotony and strain** — mean daily load against its spread. Monotony above about 2.0 means the days have all become the same size, which is the precise failure a repeating microcycle can drift into and which nothing else in the app could see.
+
+It also checks quality density against the volume underneath it: as a rough guide the aerobic volume supports about one quality session per 25–30 km, so three quality days is comfortable at 80 km and too many at 50.
+
+> The acute:chronic workload ratio is shown as a **description of how sharply load is changing, not as an injury prediction**. That use of it has been seriously challenged on methodological grounds — mathematical coupling between its own numerator and denominator producing spurious correlation — so the app reports the ramp and declines to make the risk claim.
+
+**Weekly volume as an input.** Tell the app what you actually run and it either warns you when the plan drifts more than 10%, or solves the weekday slot length to hit the target. You can set the target in **minutes as well as kilometres, and minutes is the safer choice** — time is what you actually control, and the kilometre figure depends on the pace model being right.
+
+**Progression.** Non-periodised does not mean static; real evergreen training still creeps, a rep at a time. Optional gentle (+2% a cycle) or standard (+4%) progression applies to the **quality dose** rather than volume, and each session **stops growing once its dose would leave the effective range for its stimulus** — the ceiling is physiological, not an arbitrary number.
+
+Templates are now held constant within a cycle and changed at the boundary, so you repeat a session often enough to see it improve rather than meeting a different workout every week. Over 16 weeks on standard, a Tuesday sub-T session goes 30 → 37 minutes of quality while never leaving its band.
+
+## Checking your zones against reality
+
+Paces come from a race; heart-rate bands come from your LTHR. The two are derived independently, and until now nothing checked that they agreed.
+
+They cannot be reconciled from first principles — there is no pace-to-heart-rate transfer function without a measurement — but **one paired observation is enough**. Give the app an average pace and average heart rate from a steady effort and it expresses the heart rate as a fraction of LTHR, reads off where that sits on the %LTHR ladder, takes the fraction-of-threshold-speed the pace ladder assigns there, and works back to an implied threshold pace. Comparing that with the race-derived one says which anchor is out, in which direction, and by how much.
+
+Worth knowing: a pace and heart rate taken straight from the app's own prescribed bands reconcile to within a second, which is a useful check that the two independent calibrations line up.
+
+The result comes with its caveats attached, because one reading in Malaysian afternoon heat will read as "not fit enough" when nothing is wrong. Races can also carry a date now, and the app flags them as they go stale.
+
+---
+
 ## Scheduling
 
 **Continuous** — repeat the method's cycle for any number of weeks or months, with optional deload weeks (or none at all, which is the default: every week is a full week).
@@ -228,7 +256,7 @@ Open the live site and use *Add to Home Screen*. It installs as a PWA and works 
 node tests/run.js
 ```
 
-84 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, overrides and all four export formats. CI runs them on every push before deploying.
+100 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides and all four export formats. CI runs them on every push before deploying.
 
 ---
 

@@ -94,8 +94,11 @@
               <input type="number" id="race2-s" min="0" max="59" placeholder="s">
             </div>
           </label>
+          <label class="fld"><span class="lbl">When was it?</span><input type="date" id="race2-date"></label>
           <div class="small muted" id="race2-note"></div>
         </div>
+
+        <label class="fld"><span class="lbl">When was it? <span class="muted">(optional — lets the app warn you when it goes stale)</span></span><input type="date" id="race-date-1"></label>
 
         <label class="fld"><span class="lbl">Sex (used only by the Tinman rating)</span>
           <select id="sex-sel"><option value="m">Male</option><option value="f">Female</option></select>
@@ -154,6 +157,23 @@
         <label class="fld"><span class="lbl">Long run day</span><select id="long-day"></select></label>
         <label class="fld"><span class="lbl">Weekday session length (min)</span><input type="number" id="weekday-min" min="25" max="150" value="62"></label>
         <label class="fld"><span class="lbl">Long run length (min)</span><input type="number" id="long-min" min="45" max="300" value="122"></label>
+        <label class="fld"><span class="lbl">Weekly volume you actually run <span class="muted">(optional)</span></span>
+          <div class="row">
+            <input type="number" id="vol-target" min="0" max="400" placeholder="e.g. 80">
+            <select id="vol-unit"><option value="km">km</option><option value="min">minutes</option></select>
+          </div>
+        </label>
+        <label class="fld"><span class="lbl">What to do with it</span>
+          <select id="vol-mode">
+            <option value="inform">Just warn me if the plan drifts from it</option>
+            <option value="drive">Solve the weekday slot length to hit it</option>
+          </select>
+        </label>
+        <div class="small muted" id="vol-note" style="margin-bottom:11px"></div>
+
+        <label class="fld"><span class="lbl">Progression</span><select id="progression"></select></label>
+        <div class="small muted" id="prog-note" style="margin-bottom:11px"></div>
+
         <label class="fld"><span class="lbl">Deload week</span>
           <select id="deload"><option value="0">None — every week is a full week</option><option value="3">Every 3rd week</option><option value="4">Every 4th week</option><option value="5">Every 5th week</option><option value="6">Every 6th week</option></select>
         </label>
@@ -236,6 +256,7 @@
 <script src="js/zones.js"></script>
 <script src="js/library.js"></script>
 <script src="js/methods.js"></script>
+<script src="js/load.js"></script>
 <script src="js/planner.js"></script>
 <script src="js/export.js"></script>
 <script src="js/app.js"></script>

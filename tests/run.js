@@ -5,7 +5,7 @@
 'use strict';
 const path = require('path');
 global.window = global;
-['util', 'mcmillan-data', 'pace-engine', 'zones', 'library', 'methods', 'planner', 'export']
+['util', 'mcmillan-data', 'pace-engine', 'zones', 'library', 'methods', 'load', 'planner', 'export']
   .forEach((f) => require(path.join(__dirname, '..', 'js', f + '.js')));
 
 const U = global.U, E = global.PaceEngine, Z = global.Zones, Lib = global.Library, Meth = global.Methods, Pl = global.Planner, Ex = global.Exporter;
@@ -784,6 +784,141 @@ t('terrain-only stimuli substitute when hills are excluded', () => {
 t('strides are not counted as high intensity', () => {
   const b = Lib.build('easy_strides', { zones: Zres.zones, unit: 'km', slotMin: 62 });
   eq(b.split.hard, 0, 'strides should not register as hard minutes');
+});
+
+
+/* ================= training load ================= */
+t('session load is computed from pace alone and is plausible', () => {
+  const lt = (Zres.zones.lt2.pace[0] + Zres.zones.lt2.pace[1]) / 2;
+  const easy = Lib.build('easy_plain', { zones: Zres.zones, unit: 'km', slotMin: 60 });
+  const subt = Lib.build('subt_m_5x6', { zones: Zres.zones, unit: 'km', slotMin: 62 });
+  const vo2 = Lib.build('vo2_4x8', { zones: Zres.zones, unit: 'km', slotMin: 62 });
+  const le = global.Load.sessionLoad(easy, lt), ls = global.Load.sessionLoad(subt, lt), lv = global.Load.sessionLoad(vo2, lt);
+  ok(le > 20 && le < 70, '60 min easy scored ' + le);
+  ok(ls > le && lv > le, 'quality sessions must outscore an easy run of the same length');
+  ok(ls > 55 && ls < 115, '62 min sub-T scored ' + ls);
+  // an hour at threshold is 100 by definition
+  const probe = { segments: [{ min: 60, paceSec: lt, zone: 'lt2' }] };
+  near(global.Load.sessionLoad(probe, lt), 100, 1);
+});
+t('the intensity factor is capped so sprints cannot dominate', () => {
+  const lt = 260;
+  const sprint = { segments: [{ min: 60, paceSec: 60, zone: 'rep' }] };   // absurdly fast
+  eq(global.Load.sessionLoad(sprint, lt), Math.round(global.Load.IF_CAP * global.Load.IF_CAP * 100));
+});
+t('monotony rises when every day is the same size', () => {
+  const flat = global.Load.monotonyOf([80, 80, 80, 80, 80, 80, 80]);
+  const varied = global.Load.monotonyOf([40, 120, 35, 130, 0, 45, 150]);
+  ok(flat.monotony > varied.monotony, 'a flat week should be more monotonous');
+  eq(varied.monotony < 2, true, 'a properly varied week should sit under 2.0');
+});
+t('a plan carries load statistics on every week', () => {
+  const p = Pl.plan(baseState, Zres);
+  ok(p.summary.load, 'no load block');
+  eq(p.summary.load.perWeek.length, p.totalWeeks);
+  p.summary.load.perWeek.forEach((w) => {
+    ok(w.load > 0, 'week with no load');
+    ok(w.monotony >= 0, 'bad monotony');
+    ok(w.qualityShare >= 0 && w.qualityShare <= 100, 'quality share out of range: ' + w.qualityShare);
+  });
+  ok(p.summary.perWeek[0].loadStats, 'load stats not attached to the summary');
+});
+t('too many quality days for the volume is flagged', () => {
+  // three quality days on a deliberately tiny weekly volume
+  const st = Object.assign({}, baseState, { weekdayMin: 30, longMin: 50, methodId: 'nsa_pure' });
+  const p = Pl.plan(st, Z.resolve(st));
+  ok(p.summary.notices.some((n) => /quality session/.test(n.text)), 'expected a quality-density warning');
+});
+
+/* ================= weekly volume as an input ================= */
+t('the solver hits a kilometre target', () => {
+  [70, 85, 100].forEach((target) => {
+    const st = Object.assign({}, baseState, { volumeMode: 'drive', weeklyTarget: target, weeklyTargetUnit: 'km' });
+    const p = Pl.plan(st, Zres);
+    ok(p.volumeFit, 'no volume fit');
+    ok(Math.abs(p.summary.avgKm - target) / target < 0.04, 'target ' + target + ' km produced ' + p.summary.avgKm);
+    eq(p.weekdayMin, p.volumeFit.weekdayMin);
+  });
+});
+t('the solver hits a minutes target, independent of the pace model', () => {
+  const mk = (raceTime) => {
+    const st = Object.assign({}, baseState, { race: { distance: 42195, time: raceTime }, volumeMode: 'drive', weeklyTarget: 420, weeklyTargetUnit: 'min' });
+    return Pl.plan(st, Z.resolve(st));
+  };
+  const fast = mk(9000), slow = mk(16200);
+  ok(Math.abs(fast.summary.avgMin - 420) < 15, 'fast runner got ' + fast.summary.avgMin + ' min');
+  ok(Math.abs(slow.summary.avgMin - 420) < 15, 'slow runner got ' + slow.summary.avgMin + ' min');
+  // a time target must give the same slot length regardless of how fast you run
+  eq(fast.volumeFit.weekdayMin, slow.volumeFit.weekdayMin);
+});
+t('drift from a stated volume is flagged in inform mode', () => {
+  const st = Object.assign({}, baseState, { volumeMode: 'inform', weeklyTarget: 55, weeklyTargetUnit: 'km' });
+  const p = Pl.plan(st, Zres);
+  ok(p.summary.notices.some((n) => /averages/.test(n.text)), 'expected a drift warning');
+  const ok2 = Object.assign({}, baseState, { volumeMode: 'inform', weeklyTarget: Math.round(Pl.plan(baseState, Zres).summary.avgKm), weeklyTargetUnit: 'km' });
+  ok(!Pl.plan(ok2, Zres).summary.notices.some((n) => /averages/.test(n.text)), 'a matching target should not warn');
+});
+
+/* ================= progression ================= */
+t('progression grows the quality dose and holds templates steady in a cycle', () => {
+  const st = Object.assign({}, baseState, { progression: 'standard', durationValue: 16 });
+  const p = Pl.plan(st, Z.resolve(st));
+  const tue = p.weeks.map((w) => w.days.find((d) => d.role === 'quality')).filter(Boolean).map((d) => d.sessions[0]);
+  ok(tue[15].quality > tue[0].quality, 'quality did not grow: ' + tue[0].quality + ' -> ' + tue[15].quality);
+  // the same template must repeat within a cycle so a session can be measured against itself
+  eq(tue[0].id, tue[1].id, 'template changed inside a cycle');
+  eq(tue[1].id, tue[2].id, 'template changed inside a cycle');
+});
+t('progression never pushes a session past its effective dose range', () => {
+  ['gentle', 'standard'].forEach((mode) => {
+    const st = Object.assign({}, baseState, { progression: mode, durationValue: 52 });
+    const p = Pl.plan(st, Z.resolve(st));
+    p.weeks.forEach((w) => w.days.forEach((d) => d.sessions.forEach((s) => {
+      if (s.dose) ok(s.dose.verdict !== 'high', mode + ' week ' + (w.index + 1) + ': ' + s.title + ' reached a "high" dose');
+    })));
+  });
+});
+t('progression is bounded over a long plan', () => {
+  const st = Object.assign({}, baseState, { progression: 'standard', durationValue: 52 });
+  const p = Pl.plan(st, Z.resolve(st));
+  const last = p.weeks[p.weeks.length - 1].load;
+  ok(last.progression, 'no progression data on the final week');
+  ok(last.progression.scale <= Pl.PROGRESSION.standard.ceiling + 0.001, 'progression exceeded its ceiling: ' + last.progression.scale);
+  ok(last.progression.capped, 'a year-long plan should reach the ceiling');
+});
+t('progression off leaves every cycle identical', () => {
+  const p = Pl.plan(Object.assign({}, baseState, { progression: 'off', durationValue: 12 }), Zres);
+  p.weeks.forEach((w) => ok(!w.load.progression || w.load.progression.scale === 1, 'week ' + (w.index + 1) + ' was scaled'));
+});
+
+/* ================= zone reconciliation ================= */
+t('a pace and heart rate taken from the prescribed bands reconcile', () => {
+  const z = Z.resolve(Object.assign({}, baseState, { race: { distance: 42195, time: 11700 } }));
+  const pace = (z.zones.subt_med.paceRaw[0] + z.zones.subt_med.paceRaw[1]) / 2;
+  const hr = Math.round((z.zones.subt_med.hr.min + z.zones.subt_med.hr.max) / 2);
+  const r = Z.reconcile(z, pace, hr, 25);
+  eq(r.verdict, 'agree', 'self-consistent inputs gave ' + r.verdict + ' (' + Math.round(r.deltaSec) + ' s/km)');
+});
+t('reconciliation detects an anchor being off in each direction', () => {
+  const z = Z.resolve(Object.assign({}, baseState, { race: { distance: 42195, time: 11700 } }));
+  const pace = (z.zones.subt_med.paceRaw[0] + z.zones.subt_med.paceRaw[1]) / 2;
+  const mid = (z.zones.subt_med.hr.min + z.zones.subt_med.hr.max) / 2;
+  eq(Z.reconcile(z, pace, Math.round(mid + 10), 25).verdict, 'pace_optimistic');
+  eq(Z.reconcile(z, pace, Math.round(mid - 10), 25).verdict, 'pace_conservative');
+});
+t('reconciliation refuses observations it cannot use', () => {
+  const z = Z.resolve(Object.assign({}, baseState, { race: { distance: 42195, time: 11700 } }));
+  eq(Z.reconcile(z, 400, 120, 40).outOfRange, 'low');
+  eq(Z.reconcile(z, 230, 195, 15).outOfRange, 'high');
+  ok(Z.reconcile(z, 270, 168, 5).caveats.some((c) => /Ten minutes/.test(c)), 'a short effort should be caveated');
+});
+t('a stale race result is flagged', () => {
+  const old = Object.assign({}, baseState, { raceDate1: U.addDays(U.todayISO(), -200) });
+  ok(Pl.plan(old, Zres).summary.notices.some((n) => /months old/.test(n.text)), 'expected a staleness warning');
+  const recent = Object.assign({}, baseState, { raceDate1: U.addDays(U.todayISO(), -20) });
+  ok(!Pl.plan(recent, Zres).summary.notices.some((n) => /old/.test(n.text)), 'a recent race should not warn');
+  const future = Object.assign({}, baseState, { raceDate1: U.addDays(U.todayISO(), 30) });
+  ok(Pl.plan(future, Zres).summary.notices.some((n) => /future/.test(n.text)), 'a future-dated race should warn');
 });
 
 /* ================= exports ================= */

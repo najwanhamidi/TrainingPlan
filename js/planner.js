@@ -150,7 +150,7 @@
    * Build one week
    * ------------------------------------------------------------------ */
   function buildWeek(args) {
-    const { state, zones, weekIndex, cycleIndex, startISO, method, load, taper } = args;
+    const { state, zones, weekIndex, cycleIndex, cycleNumber, startISO, method, load, taper } = args;
     const raceISO = state.mode === 'race' ? state.raceDate : null;
     const daysToRace = (iso) => (raceISO ? U.diffDays(iso, raceISO) : 999);
     const dayLoad = (iso) => {
@@ -180,6 +180,12 @@
       qList.splice(qList.length - drop, drop);
       nQ = qList.length + midLong.length;
     }
+
+    /* Template choice is held constant for the whole of a cycle and changed
+     * at the cycle boundary. Rotating it every week, as this did before, meant
+     * the runner never repeated a session — which both hides any progression
+     * and removes the chance to measure yourself against the same workout. */
+    const rot = cycleNumber || 0;
 
     /* A back-to-back week puts a second long run on the day before the long
      * run, so that day is not available for quality either. */
@@ -234,19 +240,19 @@
         const pairing = b2bDay != null;
         entry.role = pairing ? 'long (day 2 of 2)' : 'long';
         const stim = pairing ? 'b2b_long' : (pat.long || 'long_easy');
-        const t = pickTemplate(stim, { excludeHills, prefer: pairing ? null : pat.longPrefer, rotate: weekIndex });
+        const t = pickTemplate(stim, { excludeHills, prefer: pairing ? null : pat.longPrefer, rotate: rot });
         entry.sessions.push(makeSession(t, args, { slotMin: Math.round(state.longMin * (pairing ? 0.72 : 1) * dl.volume) }));
         entry.b2bSecond = pairing;
       } else if (dow === b2bDay) {
         entry.role = 'long (day 1 of 2)';
-        const t = pickTemplate(pat.long || 'long_easy', { excludeHills, rotate: weekIndex });
+        const t = pickTemplate(pat.long || 'long_easy', { excludeHills, rotate: rot });
         entry.sessions.push(makeSession(t, args, { slotMin: Math.round(state.longMin * dl.volume) }));
         entry.b2bFirst = true;
       } else if (qDays.indexOf(dow) >= 0) {
         // medium-long quality days first, then the ordinary quality slots
         if (mlPtr < midLong.length) {
           const stim = midLong[mlPtr++];
-          const t = pickTemplate(stim, { excludeHills, rotate: weekIndex });
+          const t = pickTemplate(stim, { excludeHills, rotate: rot });
           entry.role = 'medium-long';
           entry.sessions.push(makeSession(t, args, { slotMin: Math.round(state.weekdayMin * 1.45 * dl.volume) }));
         } else {
@@ -254,17 +260,17 @@
           entry.role = 'quality';
           if (slotEntry && typeof slotEntry === 'object' && daysToRace(iso) <= 10) {
             // no double days in the final ten days: keep the morning session only
-            const am = pickTemplate(slotEntry.am, { excludeHills, rotate: weekIndex });
+            const am = pickTemplate(slotEntry.am, { excludeHills, rotate: rot });
             entry.sessions.push(makeSession(am, args, { slotMin: Math.round(state.weekdayMin * dl.volume), doseScale: dl.quality }));
             entry.collapsedDouble = true;
           } else if (slotEntry && typeof slotEntry === 'object') {
             entry.role = 'double';
-            const am = pickTemplate(slotEntry.am, { excludeHills, rotate: weekIndex });
-            const pm = pickTemplate(slotEntry.pm, { excludeHills, rotate: weekIndex });
+            const am = pickTemplate(slotEntry.am, { excludeHills, rotate: rot });
+            const pm = pickTemplate(slotEntry.pm, { excludeHills, rotate: rot });
             entry.sessions.push(makeSession(am, args, { slotMin: Math.round(state.weekdayMin * dl.volume), when: 'Morning', doseScale: dl.quality }));
             entry.sessions.push(makeSession(pm, args, { slotMin: Math.round(state.weekdayMin * 0.85 * dl.volume), when: 'Evening', doseScale: dl.quality }));
           } else {
-            const t = pickTemplate(slotEntry, { excludeHills, prefer: pat.prefer && pat.prefer[slotEntry], rotate: weekIndex });
+            const t = pickTemplate(slotEntry, { excludeHills, prefer: pat.prefer && pat.prefer[slotEntry], rotate: rot });
             entry.sessions.push(makeSession(t, args, { slotMin: Math.round(state.weekdayMin * dl.volume), doseScale: dl.quality }));
           }
         }
@@ -330,13 +336,28 @@
       built = Lib.build(template.id, ctx, null);
     } else {
       let ov = override && override.params ? Object.assign({}, override.params) : null;
-      if (o.doseScale && o.doseScale < 0.999 && !ov) {
-        // taper / deload: cut the dose, keep the format and the intensity
+      if (o.doseScale && Math.abs(o.doseScale - 1) > 0.001 && !ov) {
+        /* Down for a taper or deload, up for progression. The format and the
+         * intensity never change — only how much of it there is. */
         const base = Lib.build(template.id, ctx, null);
-        if (base.bounds && base.bounds.reps && base.params.reps) {
-          ov = { reps: Math.max(base.bounds.reps.min, Math.round(base.params.reps * o.doseScale)) };
-        } else if (base.bounds && base.bounds.contDur && base.params.contDur) {
-          ov = { contDur: Math.max(base.bounds.contDur.min, Math.round(base.params.contDur * o.doseScale)) };
+        const b = base.bounds || {};
+        if (b.reps && base.params.reps) {
+          const want = U.clamp(Math.round(base.params.reps * o.doseScale), b.reps.min, b.reps.max);
+          ov = { reps: want };
+        } else if (b.contDur && base.params.contDur) {
+          ov = { contDur: U.clamp(Math.round(base.params.contDur * o.doseScale), b.contDur.min, b.contDur.max) };
+        }
+        /* Never let progression push a session past the top of its effective
+         * dose range — step back until it is inside the band again. */
+        if (ov && o.doseScale > 1) {
+          let guard = 0;
+          while (guard++ < 12) {
+            const probe = Lib.build(template.id, ctx, ov);
+            if (!probe || !probe.dose || probe.dose.verdict !== 'high') break;
+            if (ov.reps != null && ov.reps > (b.reps ? b.reps.min : 1)) ov.reps -= 1;
+            else if (ov.contDur != null && ov.contDur > (b.contDur ? b.contDur.min : 1)) ov.contDur -= 1;
+            else break;
+          }
         }
       }
       built = Lib.build(override && override.templateId ? override.templateId : template.id, ctx, ov);
@@ -353,13 +374,50 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * Load profile for a week: deload and taper
+   * Progression
+   *
+   * Non-periodised does not mean static: real evergreen training still
+   * creeps, a rep at a time, over months. Progression here applies to the
+   * QUALITY dose rather than to volume — volume is set by the slot lengths,
+   * whereas quality is what the methods define and what the dose bands
+   * measure — and it steps once per CYCLE rather than once per week, so each
+   * step compares like with like (week 1 of cycle 2 against week 1 of cycle 1,
+   * same stimulus).
+   *
+   * The ceiling is not an arbitrary number: each session stops progressing
+   * when its dose would leave the effective range for its stimulus, because
+   * the band's own argument is that beyond it you are buying fatigue rather
+   * than fitness.
+   */
+  const PROGRESSION = {
+    off: { rate: 0, ceiling: 1, label: 'No progression', note: 'Every cycle is the same. The plan holds fitness rather than building it.' },
+    gentle: { rate: 0.02, ceiling: 1.18, label: 'Gentle (+2% a cycle)', note: 'About one extra rep every two or three cycles. Slow enough that you are unlikely to notice it happening.' },
+    standard: { rate: 0.04, ceiling: 1.28, label: 'Standard (+4% a cycle)', note: 'Roughly one extra rep per cycle until the dose reaches the top of its effective range.' }
+  };
+
+  /* ------------------------------------------------------------------ *
+   * Load profile for a week: progression, deload and taper
    * ------------------------------------------------------------------ */
-  function loadFor(weekIndex, totalWeeks, state, taper) {
+  function loadFor(weekIndex, totalWeeks, state, taper, method) {
     const out = { volume: 1, quality: 1, dropQuality: 0, kind: 'normal', label: null, why: null };
+    const prog = PROGRESSION[state.progression || 'off'] || PROGRESSION.off;
+    if (prog.rate > 0 && method) {
+      /* The stated rate is per cycle; it is applied weekly so that a session
+       * repeated through a cycle visibly grows, rather than jumping at the
+       * boundary where the template changes anyway. */
+      const perWeek = Math.pow(1 + prog.rate, 1 / Math.max(1, method.cycleWeeks)) - 1;
+      const grown = Math.min(prog.ceiling, Math.pow(1 + perWeek, weekIndex));
+      out.quality = grown;
+      out.progression = { scale: Math.round(grown * 1000) / 1000, capped: grown >= prog.ceiling - 1e-9 };
+      if (grown > 1.004) {
+        out.label = 'Quality +' + Math.round((grown - 1) * 100) + '%';
+        out.why = 'Quality dose is ' + Math.round(grown * 100) + '% of week one. Individual sessions stop growing once their dose reaches the top of the effective range for that stimulus, so this is a ceiling rather than a slope that runs away.';
+        out.kind = 'progress';
+      }
+    }
     const dl = Number(state.deloadEvery || 0);
     if (dl > 0 && weekIndex > 0 && (weekIndex + 1) % dl === 0) {
-      out.volume = 0.78; out.quality = 0.8; out.dropQuality = 1; out.kind = 'deload';
+      out.volume = 0.78; out.quality = out.quality * 0.8; out.dropQuality = 1; out.kind = 'deload';
       out.label = 'Deload week';
       out.why = 'Volume down about 22%, one quality session removed, intensity unchanged. Absorb the previous block rather than adding to it.';
     }
@@ -408,12 +466,70 @@
     return { start: taperStart, days: taperDays, weeks: map, factorFor };
   }
 
+
+  /* ------------------------------------------------------------------ *
+   * Weekly volume as an input
+   *
+   * Normally the week's volume is whatever falls out of the slot lengths
+   * multiplied by the pace estimates — which means an error in the zones
+   * propagates straight into the mileage. If the runner states a weekly
+   * target instead, the weekday slot length is solved to hit it.
+   *
+   * The target can be set in minutes as well as kilometres, and minutes is
+   * the safer choice: time is what you actually control and it does not
+   * depend on the pace model being right.
+   * ------------------------------------------------------------------ */
+  function measureCycle(state, zones, method, weekdayMin) {
+    const probe = Object.assign({}, state, { weekdayMin: weekdayMin });
+    const neutral = { volume: 1, quality: 1, dropQuality: 0, kind: 'normal', label: null, why: null };
+    let km = 0, min = 0;
+    const n = Math.max(1, method.cycleWeeks);
+    for (let i = 0; i < n; i++) {
+      const w = buildWeek({
+        state: probe, zones, weekIndex: i, cycleIndex: i,
+        cycleNumber: 0, startISO: U.weekStart(state.startDate || U.todayISO()), method, load: neutral, taper: null
+      });
+      w.days.forEach((d) => d.sessions.forEach((s) => { km += s.estKm || 0; min += s.totalMin || 0; }));
+    }
+    return { km: km / n, min: min / n };
+  }
+
+  function solveWeekdayMin(state, zones, method, target, unit) {
+    const key = unit === 'min' ? 'min' : 'km';
+    let lo = 25, hi = 150;
+    const atLo = measureCycle(state, zones, method, lo)[key];
+    const atHi = measureCycle(state, zones, method, hi)[key];
+    if (target <= atLo) return { value: lo, achieved: atLo, clamped: 'low' };
+    if (target >= atHi) return { value: hi, achieved: atHi, clamped: 'high' };
+    let best = state.weekdayMin;
+    for (let i = 0; i < 14; i++) {
+      const mid = (lo + hi) / 2;
+      const got = measureCycle(state, zones, method, mid)[key];
+      best = mid;
+      if (got < target) lo = mid; else hi = mid;
+      if (Math.abs(got - target) < (key === 'km' ? 0.2 : 1)) { best = mid; break; }
+    }
+    const value = Math.round(best);
+    return { value, achieved: measureCycle(state, zones, method, value)[key], clamped: null };
+  }
+
   /* ------------------------------------------------------------------ *
    * Public: build the whole plan
    * ------------------------------------------------------------------ */
   function plan(state, zones) {
     const method = Meth.get(state.methodId);
     const startISO = U.weekStart(state.startDate || U.todayISO());
+
+    let volumeFit = null;
+    if (state.volumeMode === 'drive' && Number(state.weeklyTarget) > 0) {
+      const solved = solveWeekdayMin(state, zones, method, Number(state.weeklyTarget), state.weeklyTargetUnit);
+      volumeFit = {
+        requested: Number(state.weeklyTarget), unit: state.weeklyTargetUnit || 'km',
+        weekdayMin: solved.value, achieved: solved.achieved, clamped: solved.clamped,
+        from: state.weekdayMin
+      };
+      state = Object.assign({}, state, { weekdayMin: solved.value });
+    }
     let totalWeeks;
     let raceISO = null;
     let taperDays = 0;
@@ -436,9 +552,10 @@
     const taper = buildTaper(weekStarts, raceISO, taperDays, state);
 
     const weeks = weekStarts.map((ws, i) => {
-      const load = loadFor(i, totalWeeks, state, taper);
+      const load = loadFor(i, totalWeeks, state, taper, method);
       const cycleIndex = i % method.cycleWeeks;
-      return buildWeek({ state, zones, weekIndex: i, cycleIndex, startISO: ws, method, load, taper });
+      const cycleNumber = Math.floor(i / Math.max(1, method.cycleWeeks));
+      return buildWeek({ state, zones, weekIndex: i, cycleIndex, cycleNumber, startISO: ws, method, load, taper });
     });
 
     // race day + the final days
@@ -480,9 +597,10 @@
     }
 
     const summary = summarise(weeks, state, zones, method);
+    if (volumeFit) summary.volumeFit = volumeFit;
     return {
-      method, weeks, totalWeeks, startISO, raceISO, race, taper, taperDays,
-      summary, mode: state.mode || 'continuous'
+      method, weeks, totalWeeks, startISO, raceISO, race, taper, taperDays, volumeFit,
+      summary, mode: state.mode || 'continuous', weekdayMin: state.weekdayMin
     };
   }
 
@@ -537,6 +655,9 @@
    * Summaries & analytics
    * ------------------------------------------------------------------ */
   function summarise(weeks, state, zones, method) {
+    const ltZone = zones.zones && zones.zones.lt2 && zones.zones.lt2.pace;
+    const thresholdPace = ltZone ? (ltZone[0] + ltZone[1]) / 2 : null;
+    const load = root.Load ? root.Load.analyse(weeks, thresholdPace) : null;
     const perWeek = weeks.map((w) => {
       let min = 0, km = 0, quality = 0;
       const split = { easy: 0, mod: 0, hard: 0 };
@@ -569,13 +690,19 @@
     const shape = tid.mod > tid.easy ? 'threshold'
       : tid.hard > tid.mod ? 'polarized' : 'pyramidal';
 
-    return {
+    perWeek.forEach((w, i) => {
+      if (load && load.perWeek[i]) w.loadStats = load.perWeek[i];
+    });
+
+    const out = {
       perWeek, totalKm: Math.round(totKm), totalMin: totMin,
       avgKm: U.round1(totKm / perWeek.length), avgMin: Math.round(totMin / perWeek.length),
-      tid, shape, declaredTid: method.tid,
+      tid, shape, declaredTid: method.tid, load,
       peakKm: Math.max.apply(null, perWeek.map((w) => w.km)),
       notices: notices(perWeek, state, zones, method, shape)
     };
+    if (load && root.Load) out.notices = out.notices.concat(root.Load.flags(load, out, state));
+    return out;
   }
 
   function tidOf(perWeek) {
@@ -587,6 +714,15 @@
 
   function notices(perWeek, state, zones, method, shape) {
     const out = [];
+    const staleCheck = (iso, which) => {
+      if (!iso) return;
+      const age = U.diffDays(iso, U.todayISO());
+      if (age < 0) { out.push({ level: 'warn', text: 'Your ' + which + ' is dated in the future. The zones will be wrong until that is corrected.' }); return; }
+      if (age > 168) out.push({ level: 'warn', text: 'Your ' + which + ' is ' + Math.round(age / 30) + ' months old. Every pace in this plan rests on it, and that is long enough for it to be well out of date — race again, run a time trial, or use the zone check in the Zones tab against a recent session.' });
+      else if (age > 84) out.push({ level: 'info', text: 'Your ' + which + ' is ' + Math.round(age / 7) + ' weeks old. Worth checking the paces still match what your heart rate is doing — there is a zone check in the Zones tab for exactly that.' });
+    };
+    staleCheck(state.raceDate1, 'race result');
+    staleCheck(state.race2Date, 'second race result');
     if (!zones.raceOk && state.paceSource !== 'manual') {
       out.push({ level: 'warn', text: 'No recent race entered, so the pace models have nothing to work from. Enter a race result, or switch the pace source to manual.' });
     }
@@ -595,10 +731,24 @@
       out.push({ level: 'info', text: 'This method is described as ' + (Meth.TID[method.tid] || {}).label + ', but with your session lengths the plan comes out ' + (Meth.TID[shape] || {}).label.toLowerCase() + '. That is usually the weekday slot length — lengthen the easy runs to push it back towards the intended shape.' });
     }
     const avg = perWeek.reduce((a, w) => a + w.km, 0) / perWeek.length;
-    if (avg > 130) out.push({ level: 'warn', text: 'Average week works out at ' + Math.round(avg) + ' km. That is a lot — check the slot lengths are what you meant.' });
+    const avgMin = perWeek.reduce((a, w) => a + w.min, 0) / perWeek.length;
+    const target = Number(state.weeklyTarget) || 0;
+    if (target > 0 && state.volumeMode !== 'drive') {
+      const unit = state.weeklyTargetUnit === 'min' ? 'min' : 'km';
+      const got = unit === 'min' ? avgMin : avg;
+      const drift = (got - target) / target * 100;
+      if (Math.abs(drift) > 10) {
+        out.push({
+          level: 'warn',
+          text: 'This plan averages ' + Math.round(got) + ' ' + unit + ' a week against your stated ' + target + ' ' + unit +
+            ' — ' + (drift > 0 ? 'about ' + Math.round(drift) + '% more' : 'about ' + Math.round(-drift) + '% less') +
+            '. Adjust the slot lengths, or switch the volume target to "solve the slot length for me".' +
+            (unit === 'km' ? ' Note that the kilometre figure depends on the pace model being right; setting the target in minutes avoids that.' : '')
+        });
+      }
+    }
+
     if (state.weekdayMin < 40) out.push({ level: 'info', text: 'Weekday slots of ' + state.weekdayMin + ' min leave little room for a warm-up, the quality and a cool-down. Quality doses have been scaled down to fit.' });
-    const hardPct = perWeek.reduce((a, w) => a + w.pct.hard, 0) / perWeek.length;
-    if (hardPct > 14) out.push({ level: 'warn', text: Math.round(hardPct) + '% of weekly minutes sit above threshold. Above roughly 12–15% most runners stop recovering between sessions.' });
     const terrainLed = { mountain_vert: 1, cross_country: 1, lydiard_evergreen: 1, koop_ultra: 1 };
     if (state.excludeHills && terrainLed[method.id]) {
       out.push({ level: 'warn', text: method.short + ' is a terrain-led method, and you have hill work excluded. The climbing and descending sessions have been replaced by flat equivalents, which trains something, but not what this method is for.' });
@@ -624,7 +774,7 @@
     return out;
   }
 
-  const API = { RACES, TAPER_EVIDENCE, INTENSITY, plan, placeQuality, pickTemplate, buildTaper };
+  const API = { RACES, TAPER_EVIDENCE, INTENSITY, PROGRESSION, measureCycle, solveWeekdayMin, plan, placeQuality, pickTemplate, buildTaper };
   root.Planner = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

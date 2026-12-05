@@ -401,6 +401,109 @@
     return { systems, average, suggested, lthr };
   }
 
+
+  /* ------------------------------------------------------------------ *
+   * Reconciling the two anchors
+   *
+   * Paces come from a race; heart-rate bands come from LTHR. The two are
+   * derived independently and nothing has ever checked that they agree. They
+   * cannot be reconciled from first principles — there is no pace-to-heart-
+   * rate transfer function without a measurement — but ONE paired observation
+   * is enough.
+   *
+   * Given an average pace and an average heart rate from a steady effort:
+   *   1. express the heart rate as a fraction of LTHR
+   *   2. read off where that sits on the %LTHR ladder
+   *   3. take the fraction-of-threshold-speed the pace ladder assigns there
+   *   4. the implied threshold pace is then observed pace x that fraction
+   * and comparing it with the race-derived threshold pace says which anchor
+   * is out, in which direction, and by how much.
+   * ------------------------------------------------------------------ */
+  function ladder(ltPace) {
+    const pts = [];
+    ['steady', 'subt_long', 'subt_med', 'subt_short'].forEach((k) => {
+      const meta = zoneMeta(k);
+      const f = SPEED_FRACTION[k];
+      const kf = spreadFactor(ltPace, k);
+      const lo = 1 - (1 - f[0]) * kf;
+      const hi = 1 - (1 - f[1]) * kf;
+      pts.push({ key: k, hr: (meta.hr[0] + meta.hr[1]) / 2, frac: (lo + hi) / 2 });
+    });
+    const lt = zoneMeta('lt2');
+    pts.push({ key: 'lt2', hr: (lt.hr[0] + lt.hr[1]) / 2, frac: 1 });
+    return pts.sort((a, b) => a.hr - b.hr);
+  }
+
+  function reconcile(resolved, obsPaceSec, obsHr, obsMinutes) {
+    if (!resolved || !obsPaceSec || !obsHr) return null;
+    const lthr = resolved.lthr;
+    const ltZone = resolved.zones.lt2 && resolved.zones.lt2.paceRaw;
+    if (!ltZone) return { error: 'No race-derived threshold pace to compare against — enter a race result first.' };
+    const ltPace = (ltZone[0] + ltZone[1]) / 2;
+    const pts = ladder(ltPace);
+    const hrPct = obsHr / lthr;
+
+    const lowest = pts[0], highest = pts[pts.length - 1];
+    if (hrPct < lowest.hr - 0.02) {
+      return { outOfRange: 'low', hrPct,
+        message: 'At ' + obsHr + ' bpm you were at ' + Math.round(hrPct * 100) + '% of LTHR, below the steady band. The two ladders only line up from steady effort upwards — repeat this with a harder continuous effort, somewhere between steady and threshold.' };
+    }
+    if (hrPct > highest.hr + 0.02) {
+      return { outOfRange: 'high', hrPct,
+        message: 'At ' + obsHr + ' bpm you were above your threshold heart rate. Above threshold the relationship between pace and heart rate stops being stable, so this effort cannot calibrate the zones — repeat it at a controlled sub-threshold effort.' };
+    }
+
+    // interpolate the speed fraction for this heart rate
+    let frac = null;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      if (hrPct >= a.hr - 0.02 && hrPct <= b.hr + 0.001) {
+        const t = (hrPct - a.hr) / (b.hr - a.hr);
+        frac = a.frac + U.clamp(t, 0, 1) * (b.frac - a.frac);
+        break;
+      }
+    }
+    if (frac == null) frac = highest.frac;
+
+    const impliedLt = obsPaceSec * frac;
+    const deltaSec = impliedLt - ltPace;           // positive = implied threshold is SLOWER
+    const pct = deltaSec / ltPace * 100;
+
+    let verdict, headline, detail;
+    if (Math.abs(deltaSec) <= 4) {
+      verdict = 'agree';
+      headline = 'Your two anchors agree.';
+      detail = 'The heart rate you held at that pace implies a threshold of ' + U.fmtPace(impliedLt, resolved.unit, true) +
+        ', against ' + U.fmtPace(ltPace, resolved.unit, true) + ' from your race. That is well within measurement noise — both the race result and the LTHR look current.';
+    } else if (deltaSec > 4) {
+      verdict = 'pace_optimistic';
+      headline = 'Your paces look too fast for your current heart rate.';
+      detail = 'That heart rate at that pace implies a threshold of ' + U.fmtPace(impliedLt, resolved.unit, true) +
+        ', which is ' + Math.abs(Math.round(deltaSec)) + ' s/km slower than the ' + U.fmtPace(ltPace, resolved.unit, true) +
+        ' your race gives. Most likely the race is out of date and you are not as sharp as it says; the other possibilities are an LTHR set too low, or simply that it was hot, you were tired, or you were dehydrated on the day.';
+    } else {
+      verdict = 'pace_conservative';
+      headline = 'Your paces look too slow for your current heart rate.';
+      detail = 'That heart rate at that pace implies a threshold of ' + U.fmtPace(impliedLt, resolved.unit, true) +
+        ', which is ' + Math.abs(Math.round(deltaSec)) + ' s/km faster than the ' + U.fmtPace(ltPace, resolved.unit, true) +
+        ' your race gives. Most likely you have got fitter since that race; the other possibility is an LTHR set too high.';
+    }
+
+    const caveats = [];
+    if (obsMinutes && obsMinutes < 10) {
+      caveats.push('Ten minutes or more of steady running gives a much more stable average than ' + Math.round(obsMinutes) + ' minutes.');
+    }
+    caveats.push('Use the average over a steady block, not a whole session with surges in it — cardiac drift alone will add several beats over an hour.');
+    caveats.push('Heat, humidity, dehydration, caffeine, illness and accumulated fatigue all raise heart rate at a given pace. One observation in Malaysian afternoon heat will read as "not fit enough" even when nothing is wrong.');
+    caveats.push('Repeat it two or three times on different days before changing anything. A single reading is a hint, not a verdict.');
+
+    return {
+      verdict, headline, detail, caveats,
+      hrPct, frac, impliedLt, raceLt: ltPace, deltaSec, pct,
+      nearest: pts.reduce((best, p) => (Math.abs(p.hr - hrPct) < Math.abs(best.hr - hrPct) ? p : best), pts[0])
+    };
+  }
+
   /* ------------------------------------------------------------------ *
    * Public: resolve the active zone set for the planner
    * ------------------------------------------------------------------ */
@@ -557,7 +660,7 @@
   const API = {
     ZONE_META, ZONE_KEYS, zoneMeta, SPEED_FRACTION, HR_MAP, SUGGEST_NOTE,
     PACE_SOURCES, HR_SOURCES, WEATHER,
-    spreadFactor, twoRaceResult, twoRaceWarnings, distanceForTime, deriveModelZones, buildPaceSets, buildHrSets, resolve, seedPace, seedHr
+    spreadFactor, ladder, reconcile, twoRaceResult, twoRaceWarnings, distanceForTime, deriveModelZones, buildPaceSets, buildHrSets, resolve, seedPace, seedHr
   };
   root.Zones = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

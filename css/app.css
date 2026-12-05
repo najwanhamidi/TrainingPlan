@@ -346,3 +346,9 @@ table.t td.rcell.r1 { background: var(--bg-soft); color: var(--ink-3); }
 table.t td.rcell.r0 { color: var(--ink-3); opacity: .3; }
 table.t th.rot { text-align: center; }
 .matrix-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; align-items: center; }
+
+/* Two fields side by side inside a modal. */
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+@media (max-width: 480px) { .grid2 { grid-template-columns: 1fr; } }
+.panelnote { background: var(--panel-2); border: 1px solid var(--line-soft); border-radius: 8px; padding: 10px 12px; line-height: 1.5; }
+.modal .mb label > .small.muted { margin: -6px 0 12px; }

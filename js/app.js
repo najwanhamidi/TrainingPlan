@@ -1,6 +1,7 @@
 /* UI controller. */
 (function () {
   'use strict';
+  const DX = window.DeviceExport;
   const U = window.U, Z = window.Zones, Lib = window.Library, Meth = window.Methods, Pl = window.Planner, Ex = window.Exporter, E = window.PaceEngine;
   const $ = (id) => document.getElementById(id);
   const esc = U.esc;
@@ -1288,7 +1289,7 @@
     $('ovl').onclick = (e) => { if (e.target === $('ovl')) $('ovl').hidden = true; };
     $('ovl-revert').onclick = () => { if (modalCtx) { delete S.overrides[modalCtx.key]; rerenderModal(); } };
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { $('ovl').hidden = true; $('exp-ovl').hidden = true; }
+      if (e.key === 'Escape') { $('ovl').hidden = true; $('exp-ovl').hidden = true; $('icu-ovl').hidden = true; $('qz-ovl').hidden = true; }
     });
 
     $('export-btn').onclick = () => { $('exp-ovl').hidden = false; };
@@ -1298,6 +1299,150 @@
     $('exp-csv').onclick = () => { Ex.saveCSV(plan, planState(), zones); $('exp-ovl').hidden = true; };
     $('exp-txt').onclick = () => { Ex.saveText(plan, planState(), zones); $('exp-ovl').hidden = true; };
     $('exp-json').onclick = () => { Ex.saveJSON(S); $('exp-ovl').hidden = true; };
+
+    /* ---------- device exports ---------- */
+
+    /* The session a preview should show: the first quality session, because
+     * that is where every option visibly bites. */
+    function previewSession() {
+      for (const w of plan.weeks) {
+        for (const d of w.days) {
+          for (const s of d.sessions) if (s.quality > 0) return s;
+        }
+      }
+      return plan.weeks[0].days.map((d) => d.sessions[0]).find(Boolean);
+    }
+
+    function icuOpts() {
+      return {
+        unit: S.unit,
+        lthr: S.lthr,
+        target: $('icu-target').value,
+        paceStyle: $('icu-pacestyle').value,
+        rangeStyle: $('icu-rangestyle').value,
+        padSec: Number($('icu-pad').value) || 0,
+        easyTargets: $('icu-easy').checked,
+        cues: $('icu-cues').checked,
+        notes: $('icu-notes').checked,
+        useDistance: $('icu-dist').checked
+      };
+    }
+
+    function renderICU() {
+      const o = icuOpts();
+      const pace = o.target === 'pace', hr = o.target === 'hr';
+      $('icu-pacestyle').disabled = !pace;
+      $('icu-pad').disabled = !pace || o.rangeStyle === 'mid' || o.paceStyle === 'percent';
+      $('icu-rangestyle').disabled = o.target === 'none';
+
+      $('icu-target-note').textContent = pace
+        ? 'Pace is what a run workout should be built on. The heart-rate band still travels in the notes, where the watch cannot alert on it.'
+        : hr
+          ? 'intervals.icu runs a planned workout in one metric throughout, so choosing heart rate takes pace off every step.'
+          : 'Nothing for the watch to compare you against, so no range alerts at all. The structure, the cues and the durations still come through.';
+
+      $('icu-pace-note').textContent = o.paceStyle === 'percent'
+        ? 'Percentages follow whatever threshold pace your intervals.icu profile holds, so the workout keeps up as you get fitter. Set that threshold to ' + DX.icuPace(DX.thresholdOf(zones), S.unit) + (S.unit === 'mi' ? '/mi' : '/km') + ' to match this plan.'
+        : 'Exactly the paces on the Zones tab, frozen into the file. They will not follow your intervals.icu threshold if it changes.';
+
+      const warn = [];
+      if (hr && !S.lthr) warn.push('Heart-rate targets need your LTHR, which is not set. The steps will come out bare.');
+      if (hr) warn.push('Heart rate lags the effort by a minute or more, so on reps shorter than about three minutes it describes the rep you have just finished rather than the one you are in. Pace is the better target for short work.');
+      if (o.rangeStyle === 'mid' && o.target !== 'none') warn.push('A single value gives the watch a line to cross in both directions. If the alerts are what you are trying to quieten, a wider range does more.');
+      $('icu-warn').hidden = !warn.length;
+      $('icu-warn').innerHTML = warn.map((t) => '<div>' + t + '</div>').join('');
+
+      const s = previewSession();
+      $('icu-prev').textContent = s ? DX.icuWorkout(s, zones, Object.assign({}, o, { notes: false })).description : '';
+    }
+
+    function qzOpts() {
+      return {
+        maxSpeed: Number($('qz-max').value) || 20,
+        step: Number($('qz-step').value) || 0.1,
+        minSpeed: 1,
+        inclination: Number($('qz-incl').value) || 0,
+        setInclination: true,
+        forcespeed: $('qz-force').checked,
+        looptimehr: Number($('qz-loop').value) || 10,
+        restMode: $('qz-rest').value,
+        walkSpeed: Number($('qz-walk').value) || 5,
+        fanspeed: Number($('qz-fan').value) || 0,
+        overspeed: $('qz-overspeed').value,
+        device: $('qz-device').checked
+      };
+    }
+
+    function renderQZ() {
+      const o = qzOpts();
+      $('qz-walk').disabled = o.restMode !== 'walk';
+
+      $('qz-rest-note').textContent = o.restMode === 'prescribed'
+        ? 'Each session states whether its recovery must be jogged, may be walked, or may be stood — and the file follows that. This is the option that keeps the stimulus the plan intends.'
+        : o.restMode === 'walk'
+          ? 'Overrides the session. Where a recovery was specified as a jog, walking it changes the workout: the clearance between reps is part of the stimulus.'
+          : 'Stopping the belt overrides the session and costs time at both ends while it slows and speeds up — on a one-minute recovery that is most of the recovery.';
+
+      const warn = DX.qzWarnings(plan, planState(), zones, o).map((w) => w.text);
+      if (o.step >= 0.5) warn.push('A ' + o.step + ' km/h increment rounds every pace to the nearest ' + Math.round(o.step * 100) / 100 + ' km/h, which at threshold is about ' + Math.round(3600 / (3600 / 240 - o.step) - 240) + ' s/km. The tiers in this plan are finer than that.');
+      $('qz-warn').hidden = !warn.length;
+      $('qz-warn').innerHTML = warn.map((t) => '<div>' + t + '</div>').join('');
+
+      const s = previewSession();
+      $('qz-prev').textContent = s ? DX.qzXML(s, zones, planState(), o) : '';
+    }
+
+    const openPanel = (id, render) => { $('exp-ovl').hidden = true; $(id).hidden = false; render(); };
+    $('exp-icu').onclick = () => openPanel('icu-ovl', renderICU);
+    $('exp-qz').onclick = () => openPanel('qz-ovl', renderQZ);
+    $('icu-close').onclick = () => { $('icu-ovl').hidden = true; };
+    $('qz-close').onclick = () => { $('qz-ovl').hidden = true; };
+    $('icu-ovl').onclick = (e) => { if (e.target === $('icu-ovl')) $('icu-ovl').hidden = true; };
+    $('qz-ovl').onclick = (e) => { if (e.target === $('qz-ovl')) $('qz-ovl').hidden = true; };
+
+    ['icu-target', 'icu-pacestyle', 'icu-rangestyle', 'icu-pad', 'icu-easy', 'icu-cues', 'icu-notes', 'icu-dist']
+      .forEach((id) => { $(id).onchange = renderICU; });
+    ['qz-max', 'qz-step', 'qz-overspeed', 'qz-rest', 'qz-walk', 'qz-incl', 'qz-fan', 'qz-loop', 'qz-force', 'qz-device']
+      .forEach((id) => { $(id).onchange = renderQZ; $(id).oninput = renderQZ; });
+
+    $('icu-dl-text').onclick = () => {
+      Ex.download('intervals-icu-workouts.md', 'text/markdown', DX.icuPlanText(plan, planState(), zones, icuOpts()));
+      $('icu-ovl').hidden = true;
+    };
+    $('icu-dl-json').onclick = () => {
+      Ex.download('intervals-icu-events.json', 'application/json', DX.icuBulkJSON(plan, planState(), zones, icuOpts()));
+      $('icu-ovl').hidden = true;
+    };
+    $('qz-dl-zip').onclick = () => {
+      const files = DX.qzFiles(plan, planState(), zones, qzOpts()).map((f) => ({ name: f.name, text: f.xml }));
+      files.push({ name: 'README.txt', text: qzReadme(files.length) });
+      DX.downloadZip('qdomyos-treadmill-plan.zip', files);
+      $('qz-ovl').hidden = true;
+    };
+    $('qz-dl-one').onclick = () => {
+      const f = DX.qzFiles(plan, planState(), zones, qzOpts())[0];
+      if (f) Ex.download(f.name, 'application/xml', f.xml);
+      $('qz-ovl').hidden = true;
+    };
+
+    function qzReadme(n) {
+      const o = qzOpts();
+      return ['Evergreen Run Planner — qdomyos-zwift treadmill programs',
+        '',
+        (n - 1) + ' sessions, one XML file each, named by week and date.',
+        'Method: ' + plan.method.name,
+        '',
+        'Built for a belt with a top speed of ' + o.maxSpeed + ' km/h in ' + o.step + ' km/h steps,',
+        'at ' + o.inclination + '% incline' + (o.forcespeed ? ', with the speed forced by qdomyos-zwift.' : ', with the speed shown but not forced.'),
+        '',
+        'Speeds are km/h, converted from the paces on the Zones tab. If you change',
+        'your race result or pace model in the app, export again — these files hold',
+        'fixed numbers and will not follow.',
+        '',
+        'Load a file by copying it into qdomyos-zwift\'s training-program folder and',
+        'choosing it from the app.'].join('\n');
+    }
+
     $('exp-print').onclick = () => { $('exp-ovl').hidden = true; setTimeout(() => window.print(), 120); };
     $('imp-json').onchange = (e) => {
       const f = e.target.files && e.target.files[0];

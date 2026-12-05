@@ -5,7 +5,7 @@
 'use strict';
 const path = require('path');
 global.window = global;
-['util', 'mcmillan-data', 'pace-engine', 'zones', 'library', 'methods', 'load', 'planner', 'export']
+['util', 'mcmillan-data', 'pace-engine', 'zones', 'library', 'methods', 'load', 'planner', 'export', 'export-devices']
   .forEach((f) => require(path.join(__dirname, '..', 'js', f + '.js')));
 
 const U = global.U, E = global.PaceEngine, Z = global.Zones, Lib = global.Library, Meth = global.Methods, Pl = global.Planner, Ex = global.Exporter;
@@ -919,6 +919,187 @@ t('a stale race result is flagged', () => {
   ok(!Pl.plan(recent, Zres).summary.notices.some((n) => /old/.test(n.text)), 'a recent race should not warn');
   const future = Object.assign({}, baseState, { raceDate1: U.addDays(U.todayISO(), 30) });
   ok(Pl.plan(future, Zres).summary.notices.some((n) => /future/.test(n.text)), 'a future-dated race should warn');
+});
+
+
+/* ================= intervals.icu export ================= */
+const DX = global.DeviceExport;
+t('every intervals.icu step line is valid syntax', () => {
+  const p = Pl.plan(baseState, Zres);
+  const styles = [
+    { target: 'pace', paceStyle: 'percent' }, { target: 'pace', paceStyle: 'absolute' },
+    { target: 'hr' }, { target: 'none' }
+  ];
+  // the documented forms: duration or distance, then an optional target
+  const END = '(\\d+h)?(\\d+m)?(\\d+s)?|[\\d.]+(km|mi|mtr)';
+  const TGT = '(\\d+(-\\d+)?% (Pace|HR|LTHR))|(\\d+:\\d\\d(-\\d+:\\d\\d)?/(km|mi) Pace)|(Z\\d(-Z\\d)? (Pace|HR))';
+  const RE = new RegExp('^- (.*? )?(' + END + ')( (' + TGT + '))?$');
+  styles.forEach((o) => {
+    const text = DX.icuPlanText(p, baseState, Zres, Object.assign({ lthr: baseState.lthr }, o));
+    const lines = text.split('\n').filter((l) => l.startsWith('- '));
+    ok(lines.length > 20, 'too few steps for ' + JSON.stringify(o));
+    lines.forEach((l) => ok(RE.test(l), JSON.stringify(o) + ' produced an unparseable line: ' + l));
+  });
+});
+t('repeat blocks are well formed and never nested', () => {
+  const text = DX.icuPlanText(Pl.plan(baseState, Zres), baseState, Zres, {});
+  const lines = text.split('\n');
+  let open = 0;
+  lines.forEach((l, i) => {
+    if (/^\w.*\s\d+x$/.test(l)) {
+      open++;
+      eq(lines[i - 1], '', 'no blank line before a repeat header: ' + l);
+      ok(/^- /.test(lines[i + 1]), 'repeat header not followed by a step: ' + l);
+    }
+    if (/^- /.test(l) && open > 1) throw new Error('nested repeat');
+    if (l === '') open = 0;
+  });
+  ok(text.indexOf('x\n\n') === -1, 'empty repeat block');
+});
+t('repeats are detected and collapse the step count', () => {
+  const st = Object.assign({}, baseState, { methodId: 'nsa_plus' });
+  const p = Pl.plan(st, Z.resolve(st));
+  const s = p.weeks[0].days.find((d) => d.role === 'quality').sessions[0];
+  const g = DX.groupRepeats(s.segments.filter((x) => x.phase !== 'LBL'));
+  ok(g.some((x) => x.reps > 1), 'a rep workout produced no repeat block');
+  const flat = g.reduce((n, x) => n + x.reps * x.block.length, 0);
+  eq(flat, s.segments.filter((x) => x.phase !== 'LBL').length, 'grouping lost or duplicated steps');
+});
+t('pace percentages are the right way round', () => {
+  const lt = DX.thresholdOf(Zres);
+  ok(DX.icuPct(lt * 0.9, lt) > 100, 'faster than threshold must be over 100%');
+  ok(DX.icuPct(lt * 1.3, lt) < 100, 'slower than threshold must be under 100%');
+  eq(DX.icuPct(lt, lt), 100);
+});
+t('easy and recovery steps carry no target unless asked', () => {
+  const p = Pl.plan(baseState, Zres);
+  const s = p.weeks[0].days.find((d) => d.role === 'quality').sessions[0];
+  const off = DX.icuWorkout(s, Zres, { notes: false }).description.split('\n');
+  off.forEach((l) => { if (/Warm-up|Cool-down|Recovery/.test(l)) ok(!/Pace|HR/.test(l), 'target leaked onto an easy step: ' + l); });
+  const on = DX.icuWorkout(s, Zres, { notes: false, easyTargets: true }).description;
+  ok(/Warm-up [^\n]*Pace/.test(on), 'easyTargets did not add a target');
+});
+t('widening a range moves both bounds outwards', () => {
+  const p = Pl.plan(baseState, Zres);
+  const s = p.weeks[0].days.find((d) => d.role === 'quality').sessions[0];
+  const o = { notes: false, paceStyle: 'absolute', unit: 'km' };
+  const tight = DX.icuWorkout(s, Zres, o).description;
+  const wide = DX.icuWorkout(s, Zres, Object.assign({}, o, { padSec: 10 })).description;
+  ok(tight !== wide, 'padding changed nothing');
+  const g = (x) => (x.match(/(\d+):(\d\d)-(\d+):(\d\d)\/km/) || []).slice(1).map(Number);
+  const a = g(tight), b = g(wide);
+  ok(b[0] * 60 + b[1] > a[0] * 60 + a[1], 'slow bound did not widen');
+  ok(b[2] * 60 + b[3] < a[2] * 60 + a[3], 'fast bound did not widen');
+});
+t('the bulk JSON is shaped for the intervals.icu events endpoint', () => {
+  const p = Pl.plan(baseState, Zres);
+  const ev = JSON.parse(DX.icuBulkJSON(p, baseState, Zres, {}));
+  const n = p.weeks.reduce((a, w) => a + w.days.reduce((b, d) => b + d.sessions.length, 0), 0);
+  eq(ev.length, n, 'every day should reach the calendar, rest days as notes');
+  ok(ev.some((e) => e.category === 'NOTE'), 'rest days should become notes');
+  ok(ev.filter((e) => e.category === 'WORKOUT').length > 0, 'no workouts');
+  const ids = {};
+  ev.forEach((e) => {
+    ok(e.category === 'WORKOUT' || e.category === 'NOTE', 'bad category: ' + e.category);
+    if (e.category === 'WORKOUT') { eq(e.type, 'Run'); ok(e.description, 'empty workout'); }
+    ok(/^\d{4}-\d\d-\d\dT/.test(e.start_date_local), 'bad date: ' + e.start_date_local);
+    ok(e.name, 'unnamed event');
+    ok(!ids[e.external_id], 'duplicate external_id: ' + e.external_id);
+    ids[e.external_id] = 1;
+  });
+});
+
+/* ================= qdomyos-zwift export ================= */
+t('the XML matches the shape qdomyos-zwift parses', () => {
+  const p = Pl.plan(baseState, Zres);
+  const s = p.weeks[0].days.find((d) => d.role === 'quality').sessions[0];
+  const x = DX.qzXML(s, Zres, baseState, {});
+  ok(x.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<rows device="treadmill">'), 'bad header');
+  ok(x.trim().endsWith('</rows>'), 'bad footer');
+  const rows = x.match(/<row [^>]*>/g) || [];
+  eq(rows.length, s.segments.filter((g) => g.phase !== 'LBL').length);
+  rows.forEach((r) => {
+    ok(/duration="\d\d:\d\d:\d\d"/.test(r), 'bad duration: ' + r);
+    ok(/speed="\d+(\.\d+)?"/.test(r), 'bad speed: ' + r);
+    ok(/forcespeed="1"/.test(r), 'missing forcespeed: ' + r);
+    ok(/looptimehr="\d+"/.test(r), 'missing looptimehr: ' + r);
+  });
+  eq((x.match(/<textevent timeoffset="0" message="[^"]*"\/>/g) || []).length, rows.length);
+});
+t('speed is km per hour, rounded to the belt step', () => {
+  const o = { step: 0.1, maxSpeed: 20, minSpeed: 1 };
+  eq(DX.qzSpeed(360, o), 10);          // 6:00/km  -> 10.0 km/h
+  eq(DX.qzSpeed(240, o), 15);          // 4:00/km  -> 15.0 km/h
+  eq(DX.qzSpeed(243.8, o), 14.8);
+  eq(DX.qzSpeed(180, o), 20);          // 3:00/km  -> 20.0 km/h
+  eq(DX.qzSpeed(150, o), 20, 'must be capped at the belt limit');
+  eq(DX.qzSpeed(0, o), 0);
+  eq(DX.qzSpeed(240, { step: 0.5, maxSpeed: 20, minSpeed: 1 }), 15);
+  eq(DX.qzSpeed(250, { step: 0.5, maxSpeed: 20, minSpeed: 1 }), 14.5);
+});
+t('durations round-trip through the clock format', () => {
+  eq(DX.qzClock(0), '00:00:00');
+  eq(DX.qzClock(90), '00:01:30');
+  eq(DX.qzClock(3600), '01:00:00');
+  eq(DX.qzClock(62 * 60), '01:02:00');
+  const p = Pl.plan(baseState, Zres);
+  p.weeks[0].days.forEach((d) => d.sessions.forEach((s) => {
+    const x = DX.qzXML(s, Zres, baseState, {});
+    const secs = (x.match(/duration="(\d\d):(\d\d):(\d\d)"/g) || [])
+      .map((m) => m.match(/(\d\d):(\d\d):(\d\d)/).slice(1).map(Number))
+      .reduce((a, h) => a + h[0] * 3600 + h[1] * 60 + h[2], 0);
+    near(secs / 60, s.totalMin, 1.5, s.title + ' lost time in export');
+  }));
+});
+t('standing rest writes speed zero and walk rest writes a walk', () => {
+  const st = Object.assign({}, baseState, { methodId: 'nsa_plus' });
+  const p = Pl.plan(st, Z.resolve(st));
+  const s = p.weeks[0].days.find((d) => d.role === 'quality').sessions[0];
+  ok(/speed="0"/.test(DX.qzXML(s, Zres, st, { restMode: 'stand' })), 'standing rest did not stop the belt');
+  ok(/speed="5"/.test(DX.qzXML(s, Zres, st, { restMode: 'walk', walkSpeed: 5 })), 'walk rest did not use the walk speed');
+  ok(!/speed="0"/.test(DX.qzXML(s, Zres, st, { restMode: 'prescribed' })), 'prescribed rest should keep the belt moving');
+});
+t('a slow belt caps or omits the segments it cannot run', () => {
+  const p = Pl.plan(baseState, Zres);
+  const fast = { maxSpeed: 12, overspeed: 'cap' };
+  let capped = 0, speeds = [];
+  p.weeks[0].days.forEach((d) => d.sessions.forEach((s) => {
+    const x = DX.qzXML(s, Zres, baseState, fast);
+    (x.match(/speed="([\d.]+)"/g) || []).forEach((m) => speeds.push(Number(m.match(/[\d.]+/)[0])));
+    if (/capped at belt max/.test(x)) capped++;
+  }));
+  ok(capped > 0, 'a 12 km/h belt should have capped something');
+  ok(Math.max.apply(null, speeds) <= 12, 'a speed exceeded the belt limit: ' + Math.max.apply(null, speeds));
+  ok(DX.qzWarnings(p, baseState, Zres, fast).length > 0, 'capping was not reported');
+
+  // omitting must take the orphaned recoveries with the reps
+  const omit = { maxSpeed: 16, overspeed: 'omit' };
+  p.weeks[0].days.forEach((d) => d.sessions.forEach((s) => {
+    const r = DX.qzRows(s, Zres, baseState, omit);
+    if (!r.dropped.length) return;
+    r.rows.forEach((row, i) => {
+      if (!/Recovery/.test(row.message)) return;
+      ok(r.rows[i - 1] && !/Recovery/.test(r.rows[i - 1].message) ||
+         r.rows[i + 1] && !/Recovery/.test(r.rows[i + 1].message), 'orphaned recovery left in ' + s.title);
+    });
+  }));
+});
+t('every session in a plan exports to a uniquely named file', () => {
+  const p = Pl.plan(Object.assign({}, baseState, { durationValue: 6 }), Zres);
+  const files = DX.qzFiles(p, baseState, Zres, {});
+  const seen = {};
+  files.forEach((f) => {
+    ok(/^W\d\d_\d{4}-\d\d-\d\d_[\w-]+\.xml$/.test(f.name), 'bad filename: ' + f.name);
+    ok(!seen[f.name], 'duplicate filename: ' + f.name);
+    seen[f.name] = 1;
+    ok(f.xml.indexOf('<row ') > 0, 'empty workout: ' + f.name);
+  });
+});
+t('text that would break the XML is escaped', () => {
+  const s = { segments: [{ phase: 'RUN', min: 10, paceSec: 300, text: 'Rep "A" & <b> 3 min' }] };
+  const x = DX.qzXML(s, Zres, baseState, {});
+  ok(x.indexOf('&quot;A&quot; &amp; &lt;b&gt;') > 0, 'not escaped: ' + x);
+  ok(x.indexOf('<b>') === -1, 'raw markup survived');
 });
 
 /* ================= exports ================= */

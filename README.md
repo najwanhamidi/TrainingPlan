@@ -201,6 +201,42 @@ The result comes with its caveats attached, because one reading in Malaysian aft
 
 ---
 
+## Sending the plan to a watch or a treadmill
+
+### intervals.icu
+
+Every session exports as **intervals.icu workout-builder text** — the native syntax, so a watch executes the steps rather than displaying a note. Repeated reps collapse into `Nx` blocks, and the rationale, dose and recovery instructions travel in the description. Take it as a markdown file to paste session by session, or as JSON shaped for the events bulk endpoint to upload the plan in one request; rest days come through as calendar notes so the week still reads as planned.
+
+**About the range alerts.** Garmin's own documentation is explicit that when a workout step carries an intensity target — a pace or heart-rate range — the watch alerts you on leaving the range and again on re-entering it, and that **these alerts cannot be switched off**. intervals.icu users have hit exactly this and found no workaround. No flag in any workout file changes it, and this app does not pretend otherwise.
+
+What you *can* control is which steps carry a target at all, and how wide it is. So that is what the export exposes:
+
+- **Step targets** — pace, heart rate as % of LTHR, or none at all. intervals.icu runs a planned workout in a single metric throughout, so this is one choice for the whole file, not per step.
+- **Pace as a percentage of threshold or as absolute mm:ss.** Percentages keep following your intervals.icu threshold as you get fitter; absolute freezes today's numbers into the file.
+- **Range or single value** — and a single value alerts *more*, not less, since there are now two sides of one number to cross.
+- **Widen every range** by 5, 10 or 15 s/km. Past about 10 the sub-threshold tiers stop being distinguishable, which is the thing this plan is built on.
+- **Targets on easy, warm-up, cool-down and recovery steps** — off by default. Most of the buzzing comes from steps where the exact pace is irrelevant, so dropping their targets removes the bulk of it and leaves the work that counts fully targeted.
+
+Heart-rate targets are written as `% LTHR` rather than raw bpm, because absolute bpm is not valid intervals.icu syntax and because a percentage keeps following your threshold.
+
+### qdomyos-zwift (treadmill)
+
+Every pace becomes a belt speed in km/h, written as the XML training program QZ runs — one file per session, named by week and date, delivered as a zip with a README recording the settings they were built for.
+
+The options are the ones that decide whether a session survives the trip to a belt:
+
+- **Belt top speed and speed increment.** Both matter more than they look. A 0.5 km/h increment at threshold is a ~9 s/km rounding error, coarser than the gaps between the sub-threshold tiers.
+- **Segments faster than the belt** — cap them or leave them out. **Strides are the usual casualty**: they are prescribed near 20 km/h, which no consumer treadmill reaches and no belt can accelerate to inside twenty seconds. Capping them turns a neuromuscular stimulus into a tempo rep wearing the same name; omitting is at least honest. Either way, run them outside. Omitting a rep takes its recovery with it, so the file never contains a jog recovering from nothing.
+- **Recovery between reps** — as prescribed, always a walk, or always stopped. The default follows what each session actually requires, since whether a recovery must be jogged is part of the stimulus.
+- **Incline**, written on every row and held constant. QZ's incline compensation has been reported to override an explicit `forcespeed` target when the incline changes mid-workout, so this exporter does not vary it.
+- **`forcespeed`** — whether QZ drives the belt or only displays the target — plus fan speed and HR loop time.
+
+Whatever you choose, the export tells you which sessions it changed and by how much, rather than quietly handing you a slower workout.
+
+The zip is written by a small store-only zip encoder in `export-devices.js`, so the app still has no dependencies.
+
+---
+
 ## Scheduling
 
 **Continuous** — repeat the method's cycle for any number of weeks or months, with optional deload weeks (or none at all, which is the default: every week is a full week).
@@ -256,7 +292,7 @@ Open the live site and use *Add to Home Screen*. It installs as a PWA and works 
 node tests/run.js
 ```
 
-100 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides and all four export formats. CI runs them on every push before deploying.
+114 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides, and every export format including the intervals.icu step syntax, the treadmill XML shape and the zip encoder. CI runs them on every push before deploying.
 
 ---
 

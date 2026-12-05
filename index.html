@@ -242,9 +242,139 @@
         <button class="alt" id="exp-ics" style="text-align:left;cursor:pointer"><div><div class="at">Calendar (.ics)</div><div class="aw">One all-day event per session, with the full structure, paces, heart rates and recovery instructions in the description. Imports into Google Calendar, Apple Calendar and Outlook.</div></div></button>
         <button class="alt" id="exp-csv" style="text-align:left;cursor:pointer"><div><div class="at">Spreadsheet (.csv)</div><div class="aw">One row per session with volume, quality minutes, dose verdict and intensity split — ready for a training log.</div></div></button>
         <button class="alt" id="exp-txt" style="text-align:left;cursor:pointer"><div><div class="at">Plain text (.txt)</div><div class="aw">The whole plan written out, including the zone table. Good for printing or pasting into notes.</div></div></button>
+        <button class="alt" id="exp-icu" style="text-align:left;cursor:pointer"><div><div class="at">intervals.icu workouts…</div><div class="aw">Structured steps your watch can execute, in intervals.icu workout-builder syntax. Choose how targets are written, including whether steps carry any target at all.</div></div></button>
+        <button class="alt" id="exp-qz" style="text-align:left;cursor:pointer"><div><div class="at">Treadmill — qdomyos-zwift (.xml)…</div><div class="aw">One XML training program per session, with every pace resolved to a belt speed. Set your belt's limits first.</div></div></button>
         <button class="alt" id="exp-json" style="text-align:left;cursor:pointer"><div><div class="at">Settings (.json)</div><div class="aw">Your configuration and every session you have swapped or edited, so you can reload it later or on another device.</div></div></button>
         <label class="alt" style="cursor:pointer"><div><div class="at">Load settings…</div><div class="aw">Restore a previously exported .json file.</div><input type="file" id="imp-json" accept="application/json,.json" style="margin-top:6px"></div></label>
         <button class="alt" id="exp-print" style="text-align:left;cursor:pointer"><div><div class="at">Print</div><div class="aw">Print the plan as it is shown, with the controls removed.</div></div></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<!-- intervals.icu options -->
+<div class="ovl" id="icu-ovl" hidden>
+  <div class="modal" style="width:min(620px,100%)">
+    <div class="mh"><h3 style="flex:1">intervals.icu workouts</h3><button class="btn icon" id="icu-close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+    <div class="mb">
+      <div class="small muted panelnote" style="margin-bottom:14px">
+        <strong>About the range alerts.</strong> Garmin's own documentation states that when a workout step carries an intensity target such as a pace or heart-rate range, the watch alerts you when you leave it and again when you re-enter, and that these alerts cannot be switched off. No setting in the workout file changes that. What you <em>can</em> control is which steps carry a target at all, and how wide it is — and that is what these options do.
+      </div>
+
+      <label><div class="lbl">Step targets</div>
+        <select id="icu-target">
+          <option value="pace">Pace (recommended for running)</option>
+          <option value="hr">Heart rate, as % of your LTHR</option>
+          <option value="none">None — cue text and duration only</option>
+        </select>
+        <div class="small muted" id="icu-target-note"></div>
+      </label>
+
+      <label><div class="lbl">Write pace as</div>
+        <select id="icu-pacestyle">
+          <option value="percent">Percentage of threshold pace</option>
+          <option value="absolute">Absolute pace (mm:ss)</option>
+        </select>
+        <div class="small muted" id="icu-pace-note"></div>
+      </label>
+
+      <label><div class="lbl">Target shape</div>
+        <select id="icu-rangestyle">
+          <option value="range">A range</option>
+          <option value="mid">A single value</option>
+        </select>
+        <div class="small muted">A single value makes the watch alert on both sides of one number, so it usually alerts more, not less. Widening the range is the quieter choice.</div>
+      </label>
+
+      <label><div class="lbl">Widen every pace range by</div>
+        <select id="icu-pad">
+          <option value="0">Nothing — exactly as prescribed</option>
+          <option value="5">5 s/km each side</option>
+          <option value="10">10 s/km each side</option>
+          <option value="15">15 s/km each side</option>
+        </select>
+        <div class="small muted">Padding trades precision for quiet. Beyond about 10 s/km a sub-threshold target stops distinguishing the tiers this plan is built on.</div>
+      </label>
+
+      <label class="chk"><input type="checkbox" id="icu-easy"> <span>Put targets on easy, warm-up, cool-down and recovery steps too</span></label>
+      <div class="small muted" style="margin:-4px 0 12px 0">Off by default. Most alerts come from steps where the exact pace does not matter, so leaving these untargeted removes the bulk of the buzzing without touching the work that counts.</div>
+
+      <label class="chk"><input type="checkbox" id="icu-cues" checked> <span>Zone name as the step cue</span></label>
+      <label class="chk"><input type="checkbox" id="icu-notes" checked> <span>Rationale, dose and recovery instructions in the description</span></label>
+      <label class="chk"><input type="checkbox" id="icu-dist" checked> <span>Use distance for steps the workout prescribes by distance</span></label>
+
+      <div class="small muted panelnote" id="icu-warn" hidden style="margin-top:12px"></div>
+
+      <div style="margin-top:8px"><div class="lbl">Preview — first quality session</div>
+        <pre id="icu-prev" style="white-space:pre-wrap;font-size:11.5px;background:var(--bg2);padding:10px;border-radius:8px;max-height:220px;overflow:auto;margin:4px 0 0"></pre>
+      </div>
+
+      <div class="altlist" style="margin-top:14px">
+        <button class="alt" id="icu-dl-text" style="text-align:left;cursor:pointer"><div><div class="at">Download as text (.md)</div><div class="aw">Every session as a block you paste into the intervals.icu workout builder. No account access needed.</div></div></button>
+        <button class="alt" id="icu-dl-json" style="text-align:left;cursor:pointer"><div><div class="at">Download as JSON (.json)</div><div class="aw">The whole plan in the shape the intervals.icu events bulk endpoint accepts, so it can be uploaded in one request. Rest days come through as calendar notes.</div></div></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- qdomyos-zwift options -->
+<div class="ovl" id="qz-ovl" hidden>
+  <div class="modal" style="width:min(620px,100%)">
+    <div class="mh"><h3 style="flex:1">Treadmill program — qdomyos-zwift</h3><button class="btn icon" id="qz-close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+    <div class="mb">
+      <div class="small muted panelnote" style="margin-bottom:14px">Every pace in the plan becomes a belt speed in km/h. Get the belt limits right first — they are what decides whether a session survives the trip.</div>
+
+      <div class="grid2">
+        <label><div class="lbl">Belt top speed (km/h)</div><input type="number" id="qz-max" min="6" max="30" step="0.1" value="20"></label>
+        <label><div class="lbl">Speed increment (km/h)</div>
+          <select id="qz-step"><option value="0.1">0.1</option><option value="0.2">0.2</option><option value="0.5">0.5</option><option value="1">1.0</option></select>
+        </label>
+      </div>
+
+      <label><div class="lbl">Segments faster than the belt</div>
+        <select id="qz-overspeed">
+          <option value="cap">Slow them to the belt's top speed</option>
+          <option value="omit">Leave them out</option>
+        </select>
+        <div class="small muted">Strides and sprints are the usual casualty — they are prescribed near 20 km/h. Capping turns a neuromuscular stimulus into a tempo rep; omitting is honest about the belt not being able to do it. Either way, run them outside if you can.</div>
+      </label>
+
+      <label><div class="lbl">Recovery between reps</div>
+        <select id="qz-rest">
+          <option value="prescribed">As prescribed by the session</option>
+          <option value="walk">Always a walk</option>
+          <option value="stand">Always stopped (speed 0)</option>
+        </select>
+        <div class="small muted" id="qz-rest-note"></div>
+      </label>
+
+      <div class="grid2">
+        <label><div class="lbl">Walk speed (km/h)</div><input type="number" id="qz-walk" min="2" max="8" step="0.1" value="5"></label>
+        <label><div class="lbl">Incline (%)</div><input type="number" id="qz-incl" min="0" max="15" step="0.5" value="0"></label>
+      </div>
+      <div class="small muted" style="margin:-6px 0 12px 0">The incline is written on every row and held constant for the whole session. qdomyos-zwift's incline compensation has been reported to override an explicit forced speed when the incline changes mid-workout, so this exporter does not vary it. A constant 0.5–1% is the usual way to offset the missing air resistance.</div>
+
+      <div class="grid2">
+        <label><div class="lbl">Fan speed</div>
+          <select id="qz-fan"><option value="0">Don't set it</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select>
+        </label>
+        <label><div class="lbl">HR loop time</div><input type="number" id="qz-loop" min="1" max="60" step="1" value="10"></label>
+      </div>
+
+      <label class="chk"><input type="checkbox" id="qz-force" checked> <span>Force the belt to the prescribed speed (<code>forcespeed</code>)</span></label>
+      <div class="small muted" style="margin:-4px 0 10px 0">On, qdomyos-zwift drives the treadmill. Off, it only displays the target and you change the speed yourself.</div>
+      <label class="chk"><input type="checkbox" id="qz-device" checked> <span>Tag the file as a treadmill program</span></label>
+
+      <div class="small muted panelnote" id="qz-warn" hidden style="margin-top:12px"></div>
+
+      <div style="margin-top:8px"><div class="lbl">Preview — first quality session</div>
+        <pre id="qz-prev" style="white-space:pre;font-size:11px;background:var(--bg2);padding:10px;border-radius:8px;max-height:200px;overflow:auto;margin:4px 0 0"></pre>
+      </div>
+
+      <div class="altlist" style="margin-top:14px">
+        <button class="alt" id="qz-dl-zip" style="text-align:left;cursor:pointer"><div><div class="at">Download the whole plan (.zip)</div><div class="aw">One .xml per session, named by week and date. Unzip into qdomyos-zwift's training-program folder.</div></div></button>
+        <button class="alt" id="qz-dl-one" style="text-align:left;cursor:pointer"><div><div class="at">Download the next session only (.xml)</div><div class="aw">The first session of week one, for trying the format on your treadmill before committing to the whole plan.</div></div></button>
       </div>
     </div>
   </div>
@@ -259,6 +389,7 @@
 <script src="js/load.js"></script>
 <script src="js/planner.js"></script>
 <script src="js/export.js"></script>
+<script src="js/export-devices.js"></script>
 <script src="js/app.js"></script>
 <script>
 if ('serviceWorker' in navigator) {

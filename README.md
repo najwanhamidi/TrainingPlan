@@ -29,7 +29,7 @@ Everything is stored in your browser. Nothing is sent anywhere.
 
 ## How the zones work
 
-Enter **one** recent race and the app runs it through seven independent calculators:
+Enter **one** recent race and the app runs it through seven independent calculators — or add an optional **second race** and it fits an eighth model to you personally:
 
 | Model | How it is computed here |
 |---|---|
@@ -40,6 +40,7 @@ Enter **one** recent race and the app runs it through seven independent calculat
 | **Riegel / RunnersCalc** | T₂ = T₁ × (D₂/D₁)^1.06, with the Pfitzinger LT tool |
 | **80/20 Endurance** | Direct port of the 8020endurance.com zone calculator |
 | **Cameron** | Dave Cameron's model — more conservative than Riegel over long distances |
+| **Two-race** *(optional)* | Fits **your own** distance–time exponent from two races instead of assuming the generic 1.06, plus critical speed and D′. The only model here calibrated to you rather than to a population |
 
 Each model is then asked for the **same twelve training zones**. Where a model publishes a value it is used directly; where it does not, the value is derived from *that model's own* anchors, never from another model's. The three sub-threshold tiers are set as fixed fractions of each model's own threshold speed, following the 2.0–3.5 mmol lactate ladder of the Norwegian model, so a sub-T pace can never cross that model's own LT2.
 
@@ -51,6 +52,29 @@ You can then train from:
 - **Manual** — your own numbers, seeded from whichever source you had selected
 
 Heart rate works the same way. Each training zone is mapped onto the published zones of Friel (running), Friel (cycling), 80/20, Coggan, COROS or Garmin, so you can see exactly which zone of which system you are being asked to sit in. Where a system is too coarse to resolve a zone (Friel's Z1 covers everything below 85% LTHR), the app says so rather than pretending otherwise.
+
+### The optional second race
+
+Every single-race model has to assume how your pace decays with distance — Riegel's 1.06 exponent, or something equivalent. Give the app a second race at a different distance and it fits **your** exponent instead. A runner whose exponent comes out at 1.08 fades more over distance than the generic model expects, and every generic calculator will have been flattering their marathon predictions.
+
+Critical speed and D′ come from the same fit, but they are only meaningful from efforts of roughly 2–20 minutes. Fitted from, say, a 10 km and a marathon, critical speed collapses towards the marathon asymptote and comes out *slower* than threshold, which is physiologically impossible. The app detects this, refuses to use it for any training zone, reads critical velocity off your personal exponent instead, and says so rather than quietly serving a wrong number.
+
+Entirely optional. Leave it off and nothing changes.
+
+### Sub-threshold tiers scale with fitness
+
+The three sub-T tiers are set as a fraction of each model's own threshold speed. Those fractions were originally calibrated on elite physiology, where the lactate curve is steep and the whole ladder compresses into a few seconds per kilometre — and applying one fixed table to everyone prescribed sub-threshold work that crept closer and closer to threshold as fitness fell, which is exactly how a sub-T session quietly becomes a threshold session.
+
+The offsets are now widened in proportion to how far your threshold pace sits behind the elite reference, with the fastest tier scaled most because it was the most wrong. The result tracks the known shape of the lactate–velocity relationship — roughly 2–4 s/km per mmol for an elite, 5–8 for a well-trained runner, 8–15 for a recreational one:
+
+| Marathon | Threshold | Sub-T short | Sub-T medium | Sub-T long |
+|---|---|---|---|---|
+| 2:05 | 2:51 | −2 s/km | −4 | −6 |
+| 3:15 | 4:21 | −5 | −9 | −13 |
+| 4:15 | 5:35 | −8 | −13 | −19 |
+| 5:00 | 6:27 | −10 | −16 | −23 |
+
+A useful sanity check falls out of it: for a trained marathoner the sub-T long tier lands on marathon pace, which is right — marathon pace *is* about 2.0–2.5 mmol.
 
 ### The twelve training zones
 
@@ -204,7 +228,7 @@ Open the live site and use *Add to Home Screen*. It installs as a PWA and works 
 node tests/run.js
 ```
 
-75 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, overrides and all four export formats. CI runs them on every push before deploying.
+84 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, overrides and all four export formats. CI runs them on every push before deploying.
 
 ---
 

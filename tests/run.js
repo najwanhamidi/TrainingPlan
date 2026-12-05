@@ -124,17 +124,32 @@ t('all seven models produce a full zone ladder', () => {
   });
 });
 t('zone paces are ordered from slowest to fastest', () => {
-  const order = ['recovery', 'easy', 'steady', 'mp', 'subt_long', 'subt_med', 'subt_short', 'lt2', 'cv', 'vo2', 'rep', 'strides'];
+  /* Marathon pace and sub-T long reps are the same metabolic intensity
+   * (~2.0-2.5 mmol), so which one is nominally faster depends on the runner:
+   * identical for a 2:30 marathoner, MP nearly 10 s/km slower for a 4:15 one.
+   * They are therefore checked as an unordered pair rather than a sequence. */
+  const order = ['recovery', 'easy', 'steady', ['mp', 'subt_long'], 'subt_med', 'subt_short', 'lt2', 'cv', 'vo2', 'rep', 'strides'];
   ['suggested', 'average', 'vdot', 'mcmillan', 'tinman', 'hansons', 'riegel', '8020', 'cameron'].forEach((src) => {
     const r = Z.resolve(Object.assign({}, baseState, { paceSource: src }));
     let prev = Infinity;
-    order.forEach((k) => {
-      const z = r.zones[k];
-      if (!z.pace) return;
-      const mid = (z.pace[0] + z.pace[1]) / 2;
-      ok(mid <= prev + 0.5, src + ': ' + k + ' (' + U.fmtPace(mid, 'km') + ') is slower than the zone above it');
-      prev = mid;
+    order.forEach((step) => {
+      const keys = Array.isArray(step) ? step : [step];
+      const mids = keys.map((k) => (r.zones[k].pace ? (r.zones[k].pace[0] + r.zones[k].pace[1]) / 2 : null)).filter((v) => v != null);
+      if (!mids.length) return;
+      const slowest = Math.max.apply(null, mids);
+      const fastest = Math.min.apply(null, mids);
+      ok(slowest <= prev + 0.5, src + ': ' + keys.join('/') + ' (' + U.fmtPace(slowest, 'km') + ') is slower than the zone above it');
+      prev = fastest;
     });
+  });
+});
+t('marathon pace and sub-T long reps sit at the same intensity', () => {
+  // they must stay within a few seconds of each other across the fitness range
+  [9000, 11700, 15300].forEach((time) => {
+    const r = Z.resolve(Object.assign({}, baseState, { race: { distance: 42195, time } }));
+    const mp = (r.zones.mp.pace[0] + r.zones.mp.pace[1]) / 2;
+    const sl = (r.zones.subt_long.pace[0] + r.zones.subt_long.pace[1]) / 2;
+    ok(Math.abs(mp - sl) < 20, 'MP and sub-T long diverged by ' + Math.abs(mp - sl).toFixed(0) + ' s/km at marathon ' + U.fmtClock(time));
   });
 });
 t('sub-threshold tiers never cross their own LT2', () => {
@@ -194,6 +209,90 @@ t('no race entered still yields heart-rate zones', () => {
   eq(r.raceOk, false);
   ok(r.zones.lt2.hr, 'HR zones should survive without a race');
   eq(r.zones.lt2.pace, null);
+});
+
+
+/* ================= fitness-scaled sub-threshold tiers ================= */
+t('sub-threshold spread widens as fitness falls', () => {
+  const spread = (time) => {
+    const r = Z.resolve(Object.assign({}, baseState, { race: { distance: 42195, time } }));
+    const mid = (k) => (r.zones[k].pace[0] + r.zones[k].pace[1]) / 2;
+    return mid('subt_short') - mid('lt2');
+  };
+  const elite = spread(7500), mid = spread(11700), slow = spread(18000);
+  ok(elite < mid && mid < slow, 'spread should grow as fitness falls: ' + [elite, mid, slow].map((v) => v.toFixed(1)).join(' / '));
+  // and should land near the lactate-curve expectation of roughly 2-4 / 5-8 / 8-15 s/km per mmol
+  ok(elite >= 1.5 && elite <= 3.5, 'elite sub-T short spread ' + elite.toFixed(1) + ' s/km');
+  ok(mid >= 4 && mid <= 7, 'well-trained sub-T short spread ' + mid.toFixed(1) + ' s/km');
+  ok(slow >= 7 && slow <= 13, 'recreational sub-T short spread ' + slow.toFixed(1) + ' s/km');
+});
+t('the fastest tier is scaled more than the slowest', () => {
+  const f = Z.spreadFactor(300, 'subt_short');
+  const m = Z.spreadFactor(300, 'subt_med');
+  const l = Z.spreadFactor(300, 'subt_long');
+  ok(f > m && m > l, 'tier weights should decrease down the ladder: ' + [f, m, l].map((v) => v.toFixed(3)).join(' / '));
+  eq(Z.spreadFactor(171, 'subt_short'), 1, 'at the elite reference pace nothing should be scaled');
+  ok(Z.spreadFactor(400, 'subt_short') <= 2.3, 'scaling must stay bounded');
+});
+
+/* ================= two-race model ================= */
+t('a second race adds a model and a personal exponent', () => {
+  const one = Z.resolve(baseState);
+  eq(one.twoRace, null);
+  eq(one.paceSets.models.length, 7);
+  const two = Z.resolve(Object.assign({}, baseState, { race2: { distance: 42195, time: 11700 } }));
+  eq(two.paceSets.models.length, 8);
+  ok(two.twoRace, 'no two-race block');
+  ok(two.twoRace.metrics.k > 0.95 && two.twoRace.metrics.k < 1.3, 'implausible exponent ' + two.twoRace.metrics.k);
+});
+t('the two-race model produces a valid, correctly ordered zone ladder', () => {
+  [[3000, 660, 10000, 2400], [5000, 1140, 21097.5, 5400], [10000, 2460, 42195, 11700], [1500, 300, 5000, 1110]].forEach((p) => {
+    const r = Z.resolve(Object.assign({}, baseState, { race: { distance: p[0], time: p[1] }, race2: { distance: p[2], time: p[3] } }));
+    const m = r.paceSets.models.find((x) => x.id === 'tworace');
+    ok(m, 'no two-race model for ' + p.join('/'));
+    let prev = Infinity;
+    ['recovery', 'easy', 'steady', 'subt_long', 'subt_med', 'subt_short', 'lt2', 'cv', 'vo2'].forEach((k) => {
+      ok(m.zones[k], 'missing ' + k);
+      const mid = (m.zones[k][0] + m.zones[k][1]) / 2;
+      ok(mid <= prev + 0.5, p.join('/') + ': ' + k + ' out of order');
+      prev = mid;
+    });
+  });
+});
+t('critical speed is only used when the races justify it', () => {
+  // two short races: CS is inside its window and should be the CV anchor
+  const shortPair = Z.resolve(Object.assign({}, baseState, { race: { distance: 1500, time: 300 }, race2: { distance: 5000, time: 1110 } }));
+  eq(shortPair.twoRace.metrics.csUsable, true);
+  // a 10k and a marathon: CS collapses towards the marathon asymptote and must be rejected
+  const longPair = Z.resolve(Object.assign({}, baseState, { race: { distance: 10000, time: 2460 }, race2: { distance: 42195, time: 11700 } }));
+  eq(longPair.twoRace.metrics.csUsable, false);
+  ok(longPair.twoRace.warnings.length > 0, 'an unusable CS fit must be explained');
+  const m = longPair.paceSets.models.find((x) => x.id === 'tworace');
+  const cv = (m.zones.cv[0] + m.zones.cv[1]) / 2;
+  const lt2 = (m.zones.lt2[0] + m.zones.lt2[1]) / 2;
+  ok(cv < lt2, 'critical velocity must still be faster than threshold, got ' + U.fmtPace(cv, 'km'));
+});
+t('the two-race model is optional and never required', () => {
+  const r = Z.resolve(Object.assign({}, baseState, { paceSource: 'tworace' }));
+  ok(r.zones.lt2.pace, 'selecting an unavailable source must still yield zones');
+  const src = Z.PACE_SOURCES.find((x) => x.id === 'tworace');
+  ok(src && src.needsRace2, 'the two-race source must be flagged as needing a second race');
+});
+t('every pace model can be rendered without a computed.results entry', () => {
+  /* The two-race fit is not one of the engine's METHODS, so it has no entry in
+   * computed.results. Anything iterating models and indexing results must cope
+   * with that — assuming otherwise crashed the whole Zones tab. */
+  const r = Z.resolve(Object.assign({}, baseState, { race2: { distance: 42195, time: 11700 } }));
+  const orphans = r.paceSets.models.filter((m) => !r.computed.results[m.id]);
+  eq(orphans.length, 1, 'expected exactly one model outside computed.results');
+  eq(orphans[0].id, 'tworace');
+  ok(orphans[0].twoRace, 'a model outside computed.results must be flagged so the UI can special-case it');
+  ok(r.twoRace.races && r.twoRace.races.length, 'the two-race model must supply its own race predictions');
+  r.twoRace.races.forEach((x) => ok(x.t > 0 && isFinite(x.t), 'bad two-race prediction at ' + x.label));
+});
+t('identical or near-identical second races are rejected', () => {
+  const same = Z.resolve(Object.assign({}, baseState, { race2: { distance: 21097.5, time: 5100 } }));
+  eq(same.twoRace, null, 'the same race twice must not produce a fit');
 });
 
 /* ================= library ================= */

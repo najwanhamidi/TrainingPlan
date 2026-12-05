@@ -87,6 +87,31 @@
     subt_short: [0.978, 0.998]
   };
 
+  /* The fractions above are calibrated on elite physiology, where the lactate
+   * curve is steep and the whole sub-threshold ladder is compressed into a few
+   * seconds per kilometre. The slower you run, the more pace a given change in
+   * lactate costs: roughly 2–4 s/km per mmol for an elite, 5–8 for a
+   * well-trained runner and 8–15 for a recreational one. Applying one fixed
+   * table to everyone therefore prescribes sub-threshold work that creeps ever
+   * closer to threshold as fitness falls — which is exactly how a sub-T
+   * session quietly turns into a threshold session.
+   *
+   * So the offset below threshold speed is widened in proportion to how far
+   * the runner's own threshold pace sits behind the elite reference. The
+   * fastest tier is scaled most, because it is the one the fixed table got
+   * most wrong; the long-rep tier barely moves, because it was already close.
+   */
+  const ELITE_LT2 = 171;          // ≈ 2:51/km, the pace the base table fits
+  const SPREAD_GAIN = 0.85;
+  const TIER_WEIGHT = { steady: 0.5, subt_long: 0.6, subt_med: 0.8, subt_short: 1.0 };
+
+  function spreadFactor(ltPace, key) {
+    if (!ltPace || !isFinite(ltPace)) return 1;
+    const behind = Math.max(0, Math.min(1.6, (ltPace - ELITE_LT2) / ELITE_LT2));
+    const w = TIER_WEIGHT[key] != null ? TIER_WEIGHT[key] : 0.8;
+    return Math.max(1, Math.min(2.3, 1 + w * SPREAD_GAIN * Math.sqrt(behind)));
+  }
+
   /* Which published zone of each HR system covers each training zone.
    * Index refers to PaceEngine.HR.systems[*].zones. */
   const HR_MAP = {
@@ -137,7 +162,10 @@
    * ------------------------------------------------------------------ */
   function fromSpeedFraction(ltPace, key) {
     const f = SPEED_FRACTION[key];
-    return [ltPace / f[1], ltPace / f[0]];
+    const k = spreadFactor(ltPace, key);
+    const slow = 1 - (1 - f[0]) * k;
+    const fast = 1 - (1 - f[1]) * k;
+    return [ltPace / fast, ltPace / slow];
   }
 
   function deriveModelZones(res) {
@@ -181,9 +209,81 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * Two-race model
+   *
+   * With a second race the engine fits critical speed, D′ and — the useful
+   * part for training — the runner's OWN Riegel exponent, instead of assuming
+   * the generic 1.06. Critical speed comes out native; the threshold and
+   * VO₂max anchors are read off the personal fit at the durations those
+   * intensities correspond to.
+   * ------------------------------------------------------------------ */
+  function distanceForTime(predict, targetT) {
+    let lo = 300, hi = 120000;
+    for (let i = 0; i < 60; i++) {
+      const mid = (lo + hi) / 2;
+      if (predict(mid) < targetT) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  }
+
+  function twoRaceResult(two, r1, r2) {
+    if (!two || !two.predict || !two.metrics) return null;
+    const m = two.metrics;
+    if (!(m.cs > 0) || !isFinite(m.k)) return null;
+    const paceAt = (secs) => {
+      const d = distanceForTime(two.predict, secs);
+      return d > 400 ? secs / d * 1000 : null;
+    };
+    const lt = paceAt(3600);          // ≈ 60-minute race effort, i.e. MLSS
+    const vvo2 = paceAt(600);         // ≈ 10-minute effort
+    const cv30 = paceAt(1800);        // ≈ 30-minute effort
+    const mar = two.predict(42195) / 42.195;
+    if (!lt || !vvo2 || !cv30) return null;
+
+    /* Critical speed is only meaningful when both efforts sit in the window
+     * the two-parameter model describes — roughly 2 to 20 minutes. Fitted
+     * from, say, a 10 km and a marathon it collapses towards the marathon
+     * asymptote and comes out SLOWER than threshold, which is physiological
+     * nonsense. Use it as the critical-velocity anchor only when the fit
+     * passes; otherwise read CV off the personal exponent at 30 minutes and
+     * say so. */
+    const inWindow = r1 && r2 && r1.time <= 1800 && r2.time <= 1800 && r1.time >= 120 && r2.time >= 120;
+    const csUsable = inWindow && m.dprime > 0 && m.cv < lt;
+    return {
+      csUsable,
+      metrics: {
+        lt: lt, ltEst: true,
+        cv: csUsable ? m.cv : cv30, cvEst: !csUsable,
+        vvo2: vvo2, vvo2Est: true,
+        cs: m.cs, dprime: m.dprime, k: m.k, csUsable: csUsable
+      },
+      paces: { marathon: mar }
+    };
+  }
+
+  /* Honest caveats on the fit, recomputed here so the UI can show them. */
+  function twoRaceWarnings(r1, r2, k, dprime) {
+    const w = [];
+    const inRange = (t) => t >= 120 && t <= 1500;
+    if (!(inRange(r1.time) && inRange(r2.time))) {
+      w.push('Critical speed and D′ need efforts of about 2–20 minutes, and at least one of your races is longer. Those two numbers are shown for interest only and are not used for any training zone — the zones come from your personal exponent, which is unaffected.');
+    }
+    if (k < 1.0 || k > 1.2) {
+      w.push('Your personal exponent came out at ' + k.toFixed(3) + ', outside the usual 1.04–1.10. That normally means one of the two races was run well below your current level, or on a very different course. Check both entries.');
+    }
+    if (dprime < 0) {
+      w.push('These two races give a negative D′, which is not physically meaningful. The critical-speed numbers should be ignored; the exponent may still be usable.');
+    }
+    if (Math.abs(r1.distance - r2.distance) < Math.max(r1.distance, r2.distance) * 0.25) {
+      w.push('The two distances are close together, so the fit is extrapolating a long way. Two races further apart — a 5 km and a half marathon, say — would pin it down much better.');
+    }
+    return w;
+  }
+
+  /* ------------------------------------------------------------------ *
    * Build everything
    * ------------------------------------------------------------------ */
-  function buildPaceSets(computed) {
+  function buildPaceSets(computed, state) {
     const models = [];
     E.METHODS.forEach((meta) => {
       const res = computed.results[meta.id];
@@ -194,6 +294,21 @@
         zones: d.zones, native: d.native, metrics: res.metrics || {}
       });
     });
+    const tr = twoRaceResult(computed.two, state && state.race, state && state.race2);
+    if (tr) {
+      const d = deriveModelZones(tr);
+      if (d) {
+        models.push({
+          id: 'tworace', name: 'Two-race model (your own exponent)', short: '2-race',
+          url: null, twoRace: true,
+          how: 'Fits your own Riegel exponent k = ' + tr.metrics.k.toFixed(3) + ' from your two races instead of assuming 1.06. ' +
+            (tr.csUsable
+              ? 'Both races sit inside the window the critical-speed model describes, so critical velocity is taken straight from the CS fit.'
+              : 'Your races are too long for a trustworthy critical-speed fit, so every zone is read off your personal exponent instead — threshold at 60 minutes, critical velocity at 30, VO₂max at 10.'),
+          zones: d.zones, native: d.native, metrics: tr.metrics
+        });
+      }
+    }
 
     const average = {};
     ZONE_KEYS.forEach((k) => {
@@ -299,6 +414,7 @@
     { id: 'riegel', name: 'Riegel / RunnersCalc', kind: 'model' },
     { id: '8020', name: '80/20 Endurance', kind: 'model' },
     { id: 'cameron', name: 'Cameron', kind: 'model' },
+    { id: 'tworace', name: 'Two-race model (your own exponent)', kind: 'model', needsRace2: true, note: 'Available once you enter a second race. Uses your own distance–time relationship rather than a generic exponent.' },
     { id: 'manual', name: 'Manual entry', kind: 'manual', note: 'Your own numbers, seeded from whichever source you had selected.' }
   ];
   const HR_SOURCES = [
@@ -328,7 +444,7 @@
           lthr, thresholdPace: state.thresholdPace || null,
           race2: state.race2 && state.race2.distance > 0 && state.race2.time > 0 ? state.race2 : null
         });
-        paceSets = buildPaceSets(computed);
+        paceSets = buildPaceSets(computed, state);
         raceOk = paceSets.models.length > 0;
       } catch (err) { raceOk = false; }
     }
@@ -395,8 +511,16 @@
       };
     });
 
+    const twoRace = (computed && computed.two && paceSets.models.some((m) => m.id === 'tworace'))
+      ? {
+        metrics: paceSets.models.find((m) => m.id === 'tworace').metrics,
+        warnings: twoRaceWarnings(state.race, state.race2, computed.two.metrics.k, computed.two.metrics.dprime),
+        races: computed.two.races || null
+      }
+      : null;
+
     return {
-      unit, lthr, raceOk, computed,
+      unit, lthr, raceOk, twoRace, computed,
       paceSets, hrSets, zones,
       paceSource, paceLabel, hrSource, hrLabel,
       weather: wx,
@@ -433,7 +557,7 @@
   const API = {
     ZONE_META, ZONE_KEYS, zoneMeta, SPEED_FRACTION, HR_MAP, SUGGEST_NOTE,
     PACE_SOURCES, HR_SOURCES, WEATHER,
-    deriveModelZones, buildPaceSets, buildHrSets, resolve, seedPace, seedHr
+    spreadFactor, twoRaceResult, twoRaceWarnings, distanceForTime, deriveModelZones, buildPaceSets, buildHrSets, resolve, seedPace, seedHr
   };
   root.Zones = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

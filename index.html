@@ -81,6 +81,22 @@
             <input type="number" id="race-s" min="0" max="59" placeholder="s">
           </div>
         </label>
+        <label class="chk" style="margin-top:4px"><input type="checkbox" id="use-race2"><span><span class="t">Add a second race (optional)</span><span class="d">Fits your own distance–time exponent instead of assuming a generic one, and unlocks critical speed and D′ when both races are short enough.</span></span></label>
+        <div id="race2-box" class="hidden" style="border-left:2px solid var(--line);padding-left:10px;margin-bottom:11px">
+          <label class="fld"><span class="lbl">Second race distance</span><select id="race2-dist"></select></label>
+          <div id="custom-dist2-box" class="hidden">
+            <label class="fld"><span class="lbl">Custom distance (metres)</span><input type="number" id="custom-dist2" min="200" step="100" value="5000"></label>
+          </div>
+          <label class="fld"><span class="lbl">Second race time (h : m : s)</span>
+            <div class="row">
+              <input type="number" id="race2-h" min="0" max="12" placeholder="h">
+              <input type="number" id="race2-m" min="0" max="59" placeholder="m">
+              <input type="number" id="race2-s" min="0" max="59" placeholder="s">
+            </div>
+          </label>
+          <div class="small muted" id="race2-note"></div>
+        </div>
+
         <label class="fld"><span class="lbl">Sex (used only by the Tinman rating)</span>
           <select id="sex-sel"><option value="m">Male</option><option value="f">Female</option></select>
         </label>

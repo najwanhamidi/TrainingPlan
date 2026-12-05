@@ -18,6 +18,10 @@
     raceDistKey: 'hm',
     customDist: 10000,
     raceTime: 5100,
+    useRace2: false,
+    race2DistKey: '10k',
+    customDist2: 5000,
+    race2Time: 2460,
     paceSource: 'suggested',
     hrSource: 'suggested',
     manualPace: null,
@@ -59,12 +63,20 @@
 
   /* state → the shape zones.js and planner.js expect */
   function planState() {
-    const d = raceDistM();
-    return Object.assign({}, S, { race: { distance: d, time: S.raceTime } });
+    const st = Object.assign({}, S, { race: { distance: raceDistM(), time: S.raceTime } });
+    const d2 = race2DistM();
+    st.race2 = (S.useRace2 && d2 > 0 && S.race2Time > 0 && Math.abs(d2 - st.race.distance) > 1)
+      ? { distance: d2, time: S.race2Time } : null;
+    return st;
   }
   function raceDistM() {
     if (S.raceDistKey === 'custom') return Number(S.customDist) || 0;
     const f = E.INPUT_DIST.find((x) => x.k === S.raceDistKey);
+    return f ? f.m : 0;
+  }
+  function race2DistM() {
+    if (S.race2DistKey === 'custom') return Number(S.customDist2) || 0;
+    const f = E.INPUT_DIST.find((x) => x.k === S.race2DistKey);
     return f ? f.m : 0;
   }
 
@@ -85,10 +97,11 @@
 
     // race distances
     $('race-dist').innerHTML = E.INPUT_DIST.map((d) => '<option value="' + d.k + '">' + esc(d.label) + '</option>').join('');
+    $('race2-dist').innerHTML = E.INPUT_DIST.map((d) => '<option value="' + d.k + '">' + esc(d.label) + '</option>').join('');
     $('target-race').innerHTML = Pl.RACES.map((r) => '<option value="' + r.id + '">' + esc(r.label) + '</option>').join('');
 
     // sources
-    $('pace-src').innerHTML = Z.PACE_SOURCES.map((s) => '<option value="' + s.id + '">' + esc(s.name) + '</option>').join('');
+
     $('hr-src').innerHTML = Z.HR_SOURCES.map((s) => '<option value="' + s.id + '">' + esc(s.name) + '</option>').join('');
     $('weather').innerHTML = Z.WEATHER.map((w) => '<option value="' + w.id + '">' + esc(w.label) + '</option>').join('');
 
@@ -163,6 +176,28 @@
       const v = m.variants.find((x) => x.id === S.variant);
       $('variant-note').textContent = v ? v.note : '';
     } else { $('variant-box').classList.add('hidden'); }
+
+    const haveTwo = !!(zones.paceSets.models || []).some((m) => m.id === 'tworace');
+    $('pace-src').innerHTML = Z.PACE_SOURCES.filter((x) => !x.needsRace2 || haveTwo)
+      .map((x) => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('');
+    if (S.paceSource === 'tworace' && !haveTwo) S.paceSource = 'suggested';
+
+    $('use-race2').checked = !!S.useRace2;
+    $('race2-box').classList.toggle('hidden', !S.useRace2);
+    $('race2-dist').value = S.race2DistKey;
+    $('custom-dist2-box').classList.toggle('hidden', S.race2DistKey !== 'custom');
+    $('custom-dist2').value = S.customDist2;
+    const t2 = S.race2Time;
+    $('race2-h').value = Math.floor(t2 / 3600) || '';
+    $('race2-m').value = Math.floor((t2 % 3600) / 60);
+    $('race2-s').value = Math.round(t2 % 60);
+    if (S.useRace2) {
+      $('race2-note').innerHTML = zones.twoRace
+        ? 'Your exponent: <strong>k = ' + zones.twoRace.metrics.k.toFixed(3) + '</strong> (generic Riegel assumes 1.060). ' +
+          (zones.twoRace.metrics.k > 1.06 ? 'You fade slightly more over distance than the generic model expects.' : 'You hold pace over distance slightly better than the generic model expects.') +
+          ' Full detail in the Zones tab.'
+        : 'Enter a second race at a different distance to fit your own exponent.';
+    }
 
     $('race-dist').value = S.raceDistKey;
     $('custom-dist-box').classList.toggle('hidden', S.raceDistKey !== 'custom');
@@ -551,6 +586,32 @@
     });
     h += '</tbody></table></div></div></div>';
 
+    // two-race fit
+    if (zones.twoRace) {
+      const tm = zones.twoRace.metrics;
+      h += '<div class="card"><div class="hd"><div style="flex:1"><h3>Your two-race fit</h3>' +
+        '<div class="small muted">Fitted from both races rather than extrapolated from one. This is the only model here that is specific to you rather than to a population.</div></div></div><div class="bd">' +
+        '<div class="kpis" style="margin-bottom:12px">' +
+        kpi(tm.k.toFixed(3), 'Your exponent k') +
+        kpi('1.060', 'Generic Riegel') +
+        kpi(tm.csUsable ? U.fmtPace(tm.cv, un, true) : '—', 'Critical speed') +
+        kpi(tm.csUsable ? Math.round(tm.dprime) + ' m' : '—', 'D′') +
+        '</div>' +
+        '<p class="small" style="margin:0 0 8px">The exponent describes how your race pace decays with distance. ' +
+        (tm.k > 1.06
+          ? 'Yours is <strong>' + tm.k.toFixed(3) + '</strong>, above the generic 1.060, so you lose a little more than average as the distance grows — a generic calculator will flatter your long-distance predictions.'
+          : 'Yours is <strong>' + tm.k.toFixed(3) + '</strong>, below the generic 1.060, so you hold pace better than average as the distance grows — a generic calculator will understate your long-distance potential.') +
+        '</p>';
+      if (!tm.csUsable) {
+        h += '<p class="small muted" style="margin:0 0 8px">Critical speed and D′ are not shown because they need efforts of roughly 2–20 minutes and at least one of your races is longer. Nothing is lost: no training zone uses them, and your exponent is unaffected.</p>';
+      }
+      zones.twoRace.warnings.forEach((w) => {
+        h += '<div class="notice warn"><span class="ic">!</span><span>' + esc(w) + '</span></div>';
+      });
+      h += '<p class="small muted" style="margin:8px 0 0">Select <strong>Two-race model</strong> as your pace source in the sidebar to train from this fit, or leave it as one column among the others below.</p>' +
+        '</div></div>';
+    }
+
     // model comparison
     if (zones.raceOk) {
       h += '<div class="card"><div class="hd"><div style="flex:1"><h3>Every pace model side by side</h3>' +
@@ -582,24 +643,37 @@
           '<td class="num">' + esc(U.fmtPace(mm.lt, un, false)) + '</td>' +
           '<td class="num">' + esc(U.fmtPace(mm.cv, un, false)) + '</td>' +
           '<td class="num">' + esc(U.fmtPace(mm.vvo2, un, false)) + '</td>' +
-          '<td class="num">' + esc(U.fmtSpeed(mm.cs)) + '</td>' +
-          '<td class="num">' + (mm.dprime != null && isFinite(mm.dprime) ? Math.round(mm.dprime) + ' m' : '–') + '</td>' +
+          '<td class="num">' + (mm.csUsable === false ? '<span class="muted">n/a</span>' : esc(U.fmtSpeed(mm.cs))) + '</td>' +
+          '<td class="num">' + (mm.csUsable === false ? '<span class="muted">n/a</span>' : (mm.dprime != null && isFinite(mm.dprime) ? Math.round(mm.dprime) + ' m' : '–')) + '</td>' +
           '<td class="small muted">' + esc(m.how || '') + '</td></tr>';
       });
       h += '</tbody></table></div></div></div>';
 
       // race equivalents
       const dists = zones.computed.dists;
+      // the two-race fit is not one of the engine's METHODS, so it has no entry
+      // in computed.results — it gets its own column from computed.two instead
+      const predModels = zones.paceSets.models.filter((m) => {
+        const r = zones.computed.results[m.id];
+        return r && r.races;
+      });
+      const twoRaces = zones.twoRace && zones.twoRace.races ? zones.twoRace.races : null;
       h += '<div class="card"><div class="hd"><h3>Equivalent race performances</h3></div><div class="bd tight"><div class="tbl-wrap"><table class="t"><thead><tr><th>Distance</th>' +
-        zones.paceSets.models.filter((m) => zones.computed.results[m.id].races).map((m) => '<th class="num">' + esc(m.short) + '</th>').join('') +
+        predModels.map((m) => '<th class="num">' + esc(m.short) + '</th>').join('') +
+        (twoRaces ? '<th class="num">2-race</th>' : '') +
         '<th class="num">Average</th></tr></thead><tbody>';
       dists.forEach((dd) => {
         const row = zones.computed.overall.races.find((r) => r.k === dd.k);
+        if (!row) return;
+        const tr = twoRaces ? twoRaces.find((r) => r.k === dd.k) : null;
         h += '<tr><td>' + esc(dd.label) + '</td>' +
-          zones.paceSets.models.filter((m) => zones.computed.results[m.id].races).map((m) => '<td class="num">' + esc(U.fmtClock(row.values[m.id])) + '</td>').join('') +
-          '<td class="num"><strong>' + esc(U.fmtClock(row.stat ? row.stat.avg : null)) + '</strong></td></tr>';
+          predModels.map((m) => '<td class="num">' + esc(U.fmtClock(row.values[m.id])) + '</td>').join('') +
+          (twoRaces ? '<td class="num"><strong>' + esc(tr ? U.fmtClock(tr.t) : '–') + '</strong></td>' : '') +
+          '<td class="num">' + esc(U.fmtClock(row.stat ? row.stat.avg : null)) + '</td></tr>';
       });
-      h += '</tbody></table></div></div></div>';
+      h += '</tbody></table></div>' +
+        (twoRaces ? '<div class="bd small muted" style="padding-top:8px">The 2-race column uses your own exponent, so it is the only one of these fitted to you rather than to a population.</div>' : '') +
+        '</div></div>';
     }
 
     // HR systems
@@ -1015,6 +1089,16 @@
       $(id).onchange = () => {
         const t = (Number($('race-h').value) || 0) * 3600 + (Number($('race-m').value) || 0) * 60 + (Number($('race-s').value) || 0);
         S.raceTime = U.clamp(t, 60, 60000);
+        render();
+      };
+    });
+    $('use-race2').onchange = () => { S.useRace2 = $('use-race2').checked; render(); };
+    $('race2-dist').onchange = () => { S.race2DistKey = $('race2-dist').value; render(); };
+    $('custom-dist2').onchange = () => { S.customDist2 = U.clamp(Number($('custom-dist2').value) || 5000, 200, 200000); render(); };
+    ['race2-h', 'race2-m', 'race2-s'].forEach((id) => {
+      $(id).onchange = () => {
+        const t = (Number($('race2-h').value) || 0) * 3600 + (Number($('race2-m').value) || 0) * 60 + (Number($('race2-s').value) || 0);
+        S.race2Time = U.clamp(t, 60, 60000);
         render();
       };
     });

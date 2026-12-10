@@ -440,6 +440,66 @@
     };
   }
 
+
+  /* ------------------------------------------------------------------ *
+   * Vickers & Vertosick (2016) marathon model
+   *
+   * Every other model here is an equivalence formula: distance in, distance
+   * out, nothing about the runner. This one is a regression fitted on 2,303
+   * recreational runners, and it takes weekly training volume as an input —
+   * which is the thing that actually decides whether a half-marathon time
+   * converts into a marathon or falls apart at 32 km.
+   *
+   * Riegel's formula is well calibrated up to the half marathon but gives
+   * marathon times at least ten minutes too fast for about half of
+   * recreational runners. This model was built to fix exactly that, and on
+   * the authors' validation set it roughly halved the error.
+   *
+   *   v = 0.16018617 + 0.83076202 × v_Riegel + 0.06423826 × (miles/week ÷ 10)
+   *
+   * with v in m/s and v_Riegel the marathon velocity Riegel predicts at
+   * k = 1.07. Only Model 1 is implemented: the paper puts Model 2's
+   * coefficients in a supplement rather than the article, so there is no
+   * verified source for them here.
+   * ------------------------------------------------------------------ */
+  const VV = {
+    K: 1.07,
+    C0: 0.16018617, C1: 0.83076202, C2: 0.06423826,
+    /* The cohort trained a median of 30 miles a week and skewed faster than a
+     * typical marathon field, so the fit is least trustworthy far outside the
+     * range it saw. */
+    MILEAGE_RANGE: [10, 100],
+    DIST_RANGE: [5000, 30000],
+
+    predict(raceMetres, raceSec, kmPerWeek) {
+      if (!raceMetres || !raceSec || !kmPerWeek || kmPerWeek <= 0) return null;
+      if (raceMetres < VV.DIST_RANGE[0] || raceMetres > VV.DIST_RANGE[1]) return null;
+      const riegelSec = raceSec * Math.pow(MARATHON / raceMetres, VV.K);
+      const vR = MARATHON / riegelSec;
+      const miles = kmPerWeek / 1.609344;
+      const v = VV.C0 + VV.C1 * vR + VV.C2 * (miles / 10);
+      if (!(v > 0)) return null;
+      const sec = MARATHON / v;
+      const warn = [];
+      if (miles < VV.MILEAGE_RANGE[0]) warn.push('below');
+      if (miles > VV.MILEAGE_RANGE[1]) warn.push('above');
+      return {
+        sec, riegelSec, deltaSec: sec - riegelSec,
+        miles: Math.round(miles), kmPerWeek,
+        outsideFit: warn.length ? warn[0] : null
+      };
+    },
+
+    /* How much faster the same race converts if the volume changes — the
+     * question the model is uniquely able to answer. */
+    curve(raceMetres, raceSec, kmList) {
+      return kmList.map((km) => {
+        const r = VV.predict(raceMetres, raceSec, km);
+        return r ? { km, sec: r.sec } : null;
+      }).filter(Boolean);
+    }
+  };
+
   // ---------------- 7) Cameron ----------------
   const CAM = { a: d => 13.49681 - 0.000030363 * d + 835.7114 / Math.pow(d, 0.7905) };
   function calcCameron(race) {
@@ -521,6 +581,14 @@
         dom: { recovery: [0], aerobic: [1], tempo: [2], threshold: [3], vo2: [4] } },
       { id: 'garmin', name: 'Garmin (%LTHR auto zones)', src: 'Garmin watches', zones: [
         ['Z1 Warm up', 0.65, 0.80], ['Z2 Easy', 0.80, 0.89], ['Z3 Aerobic', 0.89, 0.95], ['Z4 Threshold', 0.95, 1.00], ['Z5 Maximum', 1.00, null]],
+        dom: { recovery: [0], aerobic: [1], tempo: [2], threshold: [3], vo2: [4] } },
+      /* Karvonen works from heart-rate reserve rather than threshold, so it
+       * is the only system here anchored on something other than LTHR. It
+       * needs a resting and a maximum heart rate, and is simply unavailable
+       * without them. Boundaries are the standard 60/70/80/90% of reserve. */
+      { id: 'karvonen', name: 'Karvonen (% heart-rate reserve)', src: 'Karvonen et al. 1957; ACSM boundaries', anchor: 'hrr', zones: [
+        ['Z1 Recovery', null, 0.60], ['Z2 Aerobic', 0.60, 0.70], ['Z3 Tempo', 0.70, 0.80],
+        ['Z4 Threshold', 0.80, 0.90], ['Z5 VO₂max', 0.90, null]],
         dom: { recovery: [0], aerobic: [1], tempo: [2], threshold: [3], vo2: [4] } }
     ],
     domains: [
@@ -533,16 +601,29 @@
       if (hi == null) return '> ' + f(lo) + '%';
       return f(lo) + '–' + f(hi) + '%';
     },
-    zonesFor(sys, L) {
+    /* opts carries maxHr and restHr, which only a reserve-anchored system
+     * needs. Such a system returns null when they are missing, rather than
+     * guessing a maximum from age. */
+    zonesFor(sys, L, opts) {
+      const hrr = sys.anchor === 'hrr';
+      let rest = null, span = null;
+      if (hrr) {
+        const o = opts || {};
+        if (!o.maxHr || !o.restHr || o.maxHr <= o.restHr) return null;
+        rest = o.restHr; span = o.maxHr - o.restHr;
+      }
+      const at = (p) => (p == null ? null : Math.round(hrr ? rest + p * span : p * L));
       return sys.zones.map(z => {
-        const lo = z[1] == null ? null : Math.round(z[1] * L), hi = z[2] == null ? null : Math.round(z[2] * L);
+        const lo = at(z[1]), hi = at(z[2]);
         return { name: z[0], lo, hi, pctLabel: HR.pctLabel(z[1], z[2]), bpmLabel: lo == null ? '< ' + hi : hi == null ? '> ' + lo : lo + '–' + hi };
       });
     },
-    compare(L) {
-      const systems = HR.systems.map(s => ({ id: s.id, name: s.name, src: s.src, zones: HR.zonesFor(s, L) }));
+    compare(L, opts) {
+      const avail = HR.systems.map(s => ({ s, zones: HR.zonesFor(s, L, opts) })).filter(x => x.zones);
+      const systems = avail.map(x => ({ id: x.s.id, name: x.s.name, src: x.s.src, zones: x.zones }));
       const domains = HR.domains.map(d => {
-        const per = HR.systems.map((s, i) => {
+        const per = avail.map((x, i) => {
+          const s = x.s;
           const idx = s.dom[d.k]; const zs = idx.map(j => systems[i].zones[j]);
           const lo = zs[0].lo, hi = zs[zs.length - 1].hi;
           return { id: s.id, name: s.name, lo, hi };
@@ -661,7 +742,7 @@
     return { input, race, methods: METHODS.map(M => M.id), results, two, overall, zones, hr, dists };
   }
 
-  const API = { MILE, MARATHON, HALF, STD, INPUT_DIST, CATS, METHODS, HR, VDOT, TIN, MC, HAN, E8020, CAM, compute, criticalSpeed, fmtClock, paceZones };
+  const API = { MILE, MARATHON, HALF, STD, INPUT_DIST, CATS, METHODS, HR, VDOT, TIN, MC, HAN, E8020, CAM, VV, compute, criticalSpeed, fmtClock, paceZones };
   root.PaceEngine = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

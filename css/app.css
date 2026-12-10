@@ -369,3 +369,6 @@ table.t th.rot { text-align: center; }
 .popmenu button .d { display: block; font-size: 11px; color: var(--ink-3); margin-top: 1px; line-height: 1.4; }
 .popmenu .sep { height: 1px; background: var(--line-soft); margin: 5px 4px; }
 .popmenu .note { padding: 6px 10px 7px; font-size: 11px; color: var(--ink-3); line-height: 1.45; }
+.tbl tr.hi > td { background: var(--panel-2); font-weight: 600; }
+.btn.tiny { padding: 2px 8px; font-size: 11px; border-radius: 6px; }
+.altlist .alt { display: flex; gap: 12px; align-items: center; }

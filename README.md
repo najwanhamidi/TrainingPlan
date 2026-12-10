@@ -199,6 +199,31 @@ Worth knowing: a pace and heart rate taken straight from the app's own prescribe
 
 The result comes with its caveats attached, because one reading in Malaysian afternoon heat will read as "not fit enough" when nothing is wrong. Races can also carry a date now, and the app flags them as they go stale.
 
+### Acting on a zone check
+
+A check that only tells you something is wrong is half a feature. The panel now works out what each possible repair would actually cost, and lets you apply it.
+
+There are only two anchors to move, so there are only two repairs:
+
+- **Update the race result.** The app back-solves the race time that would produce the threshold your runs imply, then re-derives everything from it — every model, every zone, every pace in the plan. It goes through the normal resolve path rather than overriding one number, so nothing is left inconsistent. A test asserts the round trip: after applying, the same reading reconciles as "agree".
+- **Update the LTHR.** Paces stay as they are and only the heart-rate bands move. If believing the race would need a correction of more than 8 bpm, the panel says so — a threshold heart rate rarely drifts that far, and needing a big move is itself evidence that the race, not the heart rate, is the stale anchor.
+
+Every change is **undoable**, and the undo snapshots only the fields the change touched, so it cannot quietly revert edits made elsewhere in the meantime.
+
+**One reading is not evidence.** You can now keep a record of checks, and the suggestion works from their median rather than from whatever you typed last. Confidence is judged on whether the readings *agree*, not how many there are — three readings scattered over 20 s/km say less than two that land together, and the app will not recommend a change off a weak signal. With a single reading it always recommends doing nothing yet.
+
+## Two more models
+
+**Karvonen (% heart-rate reserve).** The six existing heart-rate systems are all anchored on LTHR. Karvonen is anchored on the reserve between your resting and maximum heart rate, which makes it the only one here that accounts for resting heart rate — and in practice the most conservative about keeping easy runs easy. It needs a resting and a maximum heart rate, and is simply absent until you give both; it never guesses a maximum from your age.
+
+It also gives a free consistency check. Karvonen puts its threshold boundary at 90% of reserve, so if your LTHR sits far from there, your three heart-rate numbers cannot all be right — and the app says which one to suspect.
+
+**Vickers & Vertosick (2016) for the marathon.** Every other model here converts one distance into another and knows nothing about the runner. This one is a regression fitted on 2,303 recreational runners that takes **weekly training volume** as an input, which is what actually decides whether a half-marathon time survives the last 10 km of a marathon.
+
+Riegel is well calibrated up to the half marathon but gives marathon times at least ten minutes too fast for about half of recreational runners; this model was built to fix exactly that and roughly halved the error on its authors' validation set. The app feeds it the volume your plan is already producing, and shows what the same race would convert to at other volumes — as a description of what volumes went with what times in that cohort, not as a promise.
+
+Only Model 1 is implemented. The paper puts Model 2's coefficients in a supplement rather than the article, so there is no verified source for them here. The implemented coefficients were checked against independently reported behaviour before use: from a 1:45 half they give a correction of 18.8 minutes at 20 miles a week and −0.4 at 60, against the reported "about 20" and "about 1".
+
 ---
 
 ## Sending the plan to a watch or a treadmill
@@ -300,7 +325,7 @@ Open the live site and use *Add to Home Screen*. It installs as a PWA and works 
 node tests/run.js
 ```
 
-116 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides, and every export format including the intervals.icu step syntax, the treadmill XML shape and the zip encoder. CI runs them on every push before deploying.
+130 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides, and every export format including the intervals.icu step syntax, the treadmill XML shape and the zip encoder. CI runs them on every push before deploying.
 
 ---
 

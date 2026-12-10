@@ -104,6 +104,11 @@
           <select id="sex-sel"><option value="m">Male</option><option value="f">Female</option></select>
         </label>
         <label class="fld"><span class="lbl">LTHR — lactate-threshold heart rate (bpm)</span><input type="number" id="lthr" min="110" max="220" value="178"></label>
+        <div class="grid2">
+          <label class="fld"><span class="lbl">Resting HR (optional)</span><input type="number" id="rest-hr" min="25" max="110" placeholder="—"></label>
+          <label class="fld"><span class="lbl">Maximum HR (optional)</span><input type="number" id="max-hr" min="130" max="230" placeholder="—"></label>
+        </div>
+        <div class="small muted" id="reserve-note" style="margin:-4px 0 8px"></div>
 
         <hr>
         <label class="fld"><span class="lbl">Pace zone source</span><select id="pace-src"></select></label>

@@ -103,11 +103,46 @@ t('Hansons uses exponent 1.08 below 3 km and 1.06 above 4 km', () => {
   eq(E.HAN.k(2 * U.MILE), 1.07);
   eq(E.HAN.k(5000), 1.06);
 });
-t('six HR systems resolve from LTHR', () => {
-  eq(E.HR.systems.length, 6);
+t('the LTHR-anchored HR systems resolve from LTHR alone', () => {
+  const lthrSystems = E.HR.systems.filter((s) => !s.anchor);
+  eq(lthrSystems.length, 6);
+  lthrSystems.forEach((s) => ok(E.HR.zonesFor(s, 178), s.id + ' needed more than an LTHR'));
   const z = E.HR.zonesFor(E.HR.systems.find((s) => s.id === '8020'), 178);
   eq(z.length, 7);
   eq(z[3].lo, Math.round(178 * 0.95));
+});
+t('Karvonen needs a reserve and is absent without one', () => {
+  const k = E.HR.systems.find((s) => s.id === 'karvonen');
+  ok(k, 'no Karvonen system');
+  eq(E.HR.zonesFor(k, 178), null, 'resolved with no max or resting HR');
+  eq(E.HR.zonesFor(k, 178, { maxHr: 192 }), null, 'resolved with no resting HR');
+  eq(E.HR.zonesFor(k, 178, { maxHr: 40, restHr: 50 }), null, 'accepted a max below the resting HR');
+
+  // the reserve, not the threshold, is what moves the bands
+  const z = E.HR.zonesFor(k, 178, { maxHr: 192, restHr: 48 });
+  eq(z.length, 5);
+  eq(z[1].lo, Math.round(48 + 0.60 * (192 - 48)));
+  eq(z[1].hi, Math.round(48 + 0.70 * (192 - 48)));
+  const other = E.HR.zonesFor(k, 120, { maxHr: 192, restHr: 48 });
+  eq(other[1].lo, z[1].lo, 'changing LTHR must not move a reserve-anchored band');
+  const lowRest = E.HR.zonesFor(k, 178, { maxHr: 192, restHr: 60 });
+  ok(lowRest[1].lo > z[1].lo, 'a higher resting HR must raise the band');
+});
+t('Karvonen appears in the resolved set only once a reserve is given', () => {
+  const base = { unit: 'km', lthr: 178, sex: 'm', race: { distance: 21097.5, time: 5100 }, paceSource: 'suggested', hrSource: 'suggested', weather: 'ideal' };
+  const without = Z.resolve(base);
+  ok(!without.hrSets.systems.some((s) => s.id === 'karvonen'), 'leaked in without a reserve');
+  const withIt = Z.resolve(Object.assign({}, base, { maxHr: 192, restHr: 48 }));
+  ok(withIt.hrSets.systems.some((s) => s.id === 'karvonen'), 'missing with a reserve');
+  // and it must be selectable as the active source
+  const sel = Z.resolve(Object.assign({}, base, { maxHr: 192, restHr: 48, hrSource: 'karvonen' }));
+  // rep pace is neuromuscular, so no system here gives it a heart-rate band
+  const friel = Z.resolve(Object.assign({}, base, { hrSource: 'friel-run' }));
+  Z.ZONE_KEYS.forEach((k) => {
+    const hr = sel.zones[k].hr, ref = friel.zones[k].hr;
+    if (!ref || ref.min == null) return;
+    ok(hr && hr.min > 0 && hr.max >= hr.min, 'bad Karvonen band for ' + k);
+  });
 });
 t('critical speed fit returns a positive D-prime', () => {
   const r = E.compute({ distance: 5000, time: 1080, sex: 'm', lthr: 178 });
@@ -1130,6 +1165,129 @@ t('a rest day exports nothing rather than an empty file', () => {
   }));
   ok(rest, 'no rest day in the plan to test');
   eq(DX.qzFiles({ weeks: [{ index: 0, label: 'x', load: {}, days: [{ iso: '2026-01-01', dow: 1, sessions: [rest] }] }] }, baseState, Zres, {}).length, 0);
+});
+
+
+/* ================= acting on a zone check ================= */
+const chkState = { unit: 'km', lthr: 178, sex: 'm', race: { distance: 21097.5, time: 5100 }, paceSource: 'suggested', hrSource: 'suggested', weather: 'ideal' };
+const chkZ = Z.resolve(chkState);
+const chkLt = (chkZ.zones.lt2.paceRaw[0] + chkZ.zones.lt2.paceRaw[1]) / 2;
+
+t('the race back-solver lands on the threshold it was asked for', () => {
+  [chkLt - 20, chkLt - 5, chkLt + 8, chkLt + 25].forEach((target) => {
+    const r = Z.solveRaceTimeFor(chkState, target, Z.resolve);
+    ok(r, 'no solution for ' + Math.round(target));
+    near(r.achieved, target, 0.5, 'solved to ' + Math.round(r.achieved) + ' not ' + Math.round(target));
+    // and the direction must make sense: a slower threshold needs a slower race
+    if (target > chkLt) ok(r.time > chkState.race.time, 'a slower target gave a faster race time');
+    else ok(r.time < chkState.race.time, 'a faster target gave a slower race time');
+  });
+});
+t('the back-solver refuses targets it cannot reach', () => {
+  eq(Z.solveRaceTimeFor(chkState, 20, Z.resolve), null, 'accepted an impossible threshold');
+  eq(Z.solveRaceTimeFor(chkState, 2000, Z.resolve), null, 'accepted an absurd threshold');
+  eq(Z.solveRaceTimeFor({ unit: 'km', lthr: 178 }, chkLt, Z.resolve), null, 'solved with no race');
+});
+t('applying the race repair actually moves the zones onto the reading', () => {
+  const rec = Z.reconcile(chkZ, 265, 170, 25);
+  const sug = Z.suggest(chkZ, rec, chkState, [], Z.resolve);
+  const act = sug.actions.find((a) => a.id === 'race');
+  ok(act, 'no race action offered');
+  const after = Z.resolve(Object.assign({}, chkState, { race: { distance: chkState.race.distance, time: act.apply.raceTime } }));
+  const newLt = (after.zones.lt2.paceRaw[0] + after.zones.lt2.paceRaw[1]) / 2;
+  near(newLt, rec.impliedLt, 1.5, 'applying the fix did not reach the implied threshold');
+  // re-checking the same run against the repaired zones must now agree
+  eq(Z.reconcile(after, 265, 170, 25).verdict, 'agree', 'the repair did not settle the disagreement');
+});
+t('the LTHR repair is the inverse of the reconciliation', () => {
+  // a pace and heart rate drawn from the app's own bands must imply the same LTHR
+  const mid = (chkZ.zones.subt_med.paceRaw[0] + chkZ.zones.subt_med.paceRaw[1]) / 2;
+  const hr = Math.round((chkZ.zones.subt_med.hr.min + chkZ.zones.subt_med.hr.max) / 2);
+  near(Z.solveLthrFor(chkZ, mid, hr), 178, 1.5, 'round trip through the ladder lost the LTHR');
+  // and applying it must settle the disagreement
+  const rec = Z.reconcile(chkZ, 265, 170, 25);
+  const sug = Z.suggest(chkZ, rec, chkState, [], Z.resolve);
+  const act = sug.actions.find((a) => a.id === 'lthr');
+  if (act) {
+    const after = Z.resolve(Object.assign({}, chkState, { lthr: act.apply.lthr }));
+    eq(Z.reconcile(after, 265, 170, 25).verdict, 'agree', 'the LTHR repair did not settle it');
+  }
+});
+t('a large LTHR correction is flagged rather than offered flatly', () => {
+  const rec = Z.reconcile(chkZ, 275, 172, 25);
+  const sug = Z.suggest(chkZ, rec, chkState, [], Z.resolve);
+  const act = sug.actions.find((a) => a.id === 'lthr');
+  if (act && Math.abs(act.apply.lthr - 178) > 8) {
+    ok(act.implausible, 'a big LTHR jump was not flagged');
+    ok(/large correction/.test(act.why), 'the caution text is missing');
+  }
+});
+t('agreement offers no repairs at all', () => {
+  const mid = (chkZ.zones.subt_med.paceRaw[0] + chkZ.zones.subt_med.paceRaw[1]) / 2;
+  const hr = Math.round((chkZ.zones.subt_med.hr.min + chkZ.zones.subt_med.hr.max) / 2);
+  const sug = Z.suggest(chkZ, Z.reconcile(chkZ, mid, hr, 25), chkState, [], Z.resolve);
+  eq(sug.verdict, 'agree');
+  eq(sug.actions.length, 0, 'offered a repair when nothing was wrong');
+  eq(sug.recommend, 'none');
+});
+t('confidence tracks agreement between readings, not their number', () => {
+  const rec = Z.reconcile(chkZ, 265, 170, 25);
+  const mk = (vals) => Z.suggest(chkZ, rec, chkState, vals.map((v) => ({ impliedLt: v })), Z.resolve);
+  eq(mk([260]).summary.confidence, 'weak', 'one reading should never be strong');
+  eq(mk([260, 263]).summary.confidence, 'fair');
+  eq(mk([260, 263, 261]).summary.confidence, 'good');
+  eq(mk([245, 263, 280]).summary.confidence, 'weak', 'scattered readings must not count as evidence');
+  // a weak signal must never recommend a change
+  eq(mk([245, 263, 280]).recommend, 'wait');
+  eq(mk([260]).recommend, 'wait');
+  ok(mk([260, 263, 261]).recommend !== 'wait', 'tight readings should recommend a repair');
+});
+t('the suggestion works from the median of the record, not the latest reading', () => {
+  const rec = Z.reconcile(chkZ, 265, 170, 25);
+  const sug = Z.suggest(chkZ, rec, chkState, [{ impliedLt: 250 }, { impliedLt: 256 }, { impliedLt: 300 }], Z.resolve);
+  eq(Math.round(sug.target), 256, 'did not use the median');
+  eq(sug.summary.n, 3);
+});
+t('every offered repair carries what it would change', () => {
+  const sug = Z.suggest(chkZ, Z.reconcile(chkZ, 265, 170, 25), chkState, [], Z.resolve);
+  sug.actions.forEach((a) => {
+    ok(a.id && a.label && a.detail && a.why, 'incomplete action: ' + a.id);
+    if (a.apply) {
+      ok(a.from && a.to, a.id + ' does not say what it changes');
+      Object.keys(a.apply).forEach((k) => ok(['raceTime', 'lthr'].indexOf(k) >= 0, a.id + ' writes an unexpected key: ' + k));
+    }
+  });
+  ok(sug.actions.some((a) => a.id === 'wait'), 'doing nothing was not offered');
+});
+
+/* ================= Vickers-Vertosick ================= */
+t('the marathon model reproduces its published behaviour', () => {
+  // from a 1:45 half: about 20 min slower than Riegel at 20 mi/wk, about 1 at 60
+  const at = (mi) => E.VV.predict(21097.5, 6300, mi * 1.609344);
+  near(at(20).deltaSec / 60, 19, 2, 'the low-mileage correction is off');
+  near(at(60).deltaSec / 60, 0, 1.5, 'the high-mileage correction is off');
+  // more volume always predicts a faster marathon
+  let prev = Infinity;
+  [30, 50, 70, 90, 110].forEach((km) => {
+    const r = E.VV.predict(21097.5, 5100, km);
+    ok(r.sec < prev, 'more volume did not predict a faster marathon at ' + km);
+    prev = r.sec;
+  });
+});
+t('the marathon model refuses inputs it was not fitted for', () => {
+  eq(E.VV.predict(42195, 10800, 80), null, 'predicted a marathon from a marathon');
+  eq(E.VV.predict(3000, 600, 80), null, 'predicted from a 3 km');
+  eq(E.VV.predict(21097.5, 5100, 0), null, 'predicted with no volume');
+  eq(E.VV.predict(21097.5, 5100, null), null);
+  ok(E.VV.predict(21097.5, 5100, 10).outsideFit, 'did not flag volume below the fitted range');
+  ok(E.VV.predict(21097.5, 5100, 200).outsideFit, 'did not flag volume above the fitted range');
+  ok(!E.VV.predict(21097.5, 5100, 80).outsideFit, 'flagged a volume well inside the range');
+});
+t('the marathon model is slower than Riegel across the recreational range', () => {
+  [[10000, 2400], [21097.5, 5100], [21097.5, 7200], [15000, 3900]].forEach(([d, s]) => {
+    const r = E.VV.predict(d, s, 55);
+    ok(r.sec > r.riegelSec, 'was not more conservative than Riegel for ' + d + 'm in ' + s + 's');
+  });
 });
 
 /* ================= exports ================= */

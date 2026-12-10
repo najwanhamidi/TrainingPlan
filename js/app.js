@@ -50,6 +50,10 @@
     checkPace: '',
     checkHr: 0,
     checkMin: 20,
+    checkLog: [],
+    undoStack: [],
+    restHr: 0,
+    maxHr: 0,
     excludeHills: false,
     /* Export preferences are sticky: the options panel and the per-session
      * menu are two ways into the same settings, and a belt's top speed is
@@ -241,6 +245,12 @@
     $('race-s').value = Math.round(t % 60);
     $('sex-sel').value = S.sex;
     $('lthr').value = S.lthr;
+    $('rest-hr').value = S.restHr || '';
+    $('max-hr').value = S.maxHr || '';
+    const rh = Number(S.restHr) || 0, mh = Number(S.maxHr) || 0;
+    $('reserve-note').textContent = (rh && mh && mh > rh)
+      ? 'Reserve ' + (mh - rh) + ' bpm. Your LTHR sits at ' + Math.round((S.lthr - rh) / (mh - rh) * 100) + '% of it, which unlocks the Karvonen heart-rate system below.'
+      : 'Both are optional, and only needed for the Karvonen (heart-rate reserve) system. Leave them blank and nothing else changes.';
     $('pace-src').value = S.paceSource;
     $('hr-src').value = S.hrSource;
     const ps = Z.PACE_SOURCES.find((x) => x.id === S.paceSource);
@@ -657,6 +667,39 @@
     h += '</tbody></table></div></div></div>';
 
     // zone reconciliation
+
+    /* ---- what marathon the training actually supports ---- */
+    (function () {
+      const raceM = planState().race.distance;
+      const vol = plan && plan.summary ? plan.summary.avgKm : 0;
+      const vv = E.VV.predict(raceM, S.raceTime, vol);
+      if (!vv) return;
+      h += '<div class="card"><div class="hd"><div style="flex:1"><h3>What marathon does your training actually support?</h3>' +
+        '<div class="small muted">Every other model on this page converts one distance into another and knows nothing about you. This one was fitted on 2,303 recreational runners and takes your weekly volume as an input, because that is what decides whether a half-marathon time survives the last 10 km of a marathon.</div></div></div><div class="bd">' +
+        '<div class="kpis" style="margin-bottom:12px">' +
+        kpi(U.fmtClock(Math.round(vv.sec)), 'Vickers\u2013Vertosick, at ' + Math.round(vol) + ' km/week') +
+        kpi(U.fmtClock(Math.round(vv.riegelSec)), 'Riegel at k\u202f=\u202f1.07') +
+        kpi('+' + Math.round(vv.deltaSec / 60) + ' min', 'How much slower') +
+        kpi(U.fmtPace(vv.sec / 42.195, un, false), 'Marathon pace it implies') +
+        '</div>' +
+        '<p class="small muted" style="margin:0 0 10px">Riegel is well calibrated up to the half marathon but gives marathon times at least ten minutes too fast for about half of recreational runners. This model was built to fix precisely that, and on its authors\u2019 validation set it roughly halved the error. It is not a better version of the other models \u2014 it answers one question, about one distance.</p>';
+
+      const curve = E.VV.curve(raceM, S.raceTime, [40, 55, 70, 85, 100, 115]);
+      if (curve.length > 1) {
+        h += '<div class="tblwrap"><table class="tbl"><thead><tr><th>If you averaged</th><th class="num">Predicted marathon</th><th class="num">Against now</th></tr></thead><tbody>';
+        curve.forEach((c) => {
+          const d = c.sec - vv.sec;
+          h += '<tr' + (Math.abs(c.km - vol) < 8 ? ' class="hi"' : '') + '><td>' + c.km + ' km/week</td>' +
+            '<td class="num mono">' + U.fmtClock(Math.round(c.sec)) + '</td>' +
+            '<td class="num small ' + (d < 0 ? 'good' : 'muted') + '">' + (Math.abs(d) < 30 ? '\u2014' : (d < 0 ? '' : '+') + Math.round(d / 60) + ' min') + '</td></tr>';
+        });
+        h += '</tbody></table></div>' +
+          '<p class="small muted" style="margin:10px 0 0">Read this as a description of what volumes went with what times in that cohort, not as a promise. Running more did not make those runners faster; faster runners ran more.' +
+          (vv.outsideFit ? ' Your volume also sits ' + vv.outsideFit + ' the range the model was fitted on, so treat this as an extrapolation.' : '') + '</p>';
+      }
+      h += '</div></div>';
+    })();
+
     h += '<div class="card"><div class="hd"><div style="flex:1"><h3>Check your zones against a real run</h3>' +
       '<div class="small muted">Paces come from a race, heart-rate bands come from your LTHR, and nothing else in this app checks that the two agree. One steady effort is enough to find out.</div></div></div><div class="bd">' +
       '<div class="row" style="max-width:560px;margin-bottom:10px">' +
@@ -670,22 +713,70 @@
     const obsPace = U.parseClock(S.checkPace || '');
     const obsPaceSec = obsPace ? (un === 'mi' ? obsPace / U.MILE * 1000 : obsPace) : null;
     const rec = (obsPaceSec && S.checkHr) ? Z.reconcile(zones, obsPaceSec, Number(S.checkHr), Number(S.checkMin) || null) : null;
+    const log = Array.isArray(S.checkLog) ? S.checkLog : [];
+
     if (!rec) {
-      h += '<p class="small muted" style="margin:0">Take the average pace and average heart rate from one continuous block of steady-to-threshold running — ten minutes or more, no surges. Enter them above.</p>';
+      h += '<p class="small muted" style="margin:0">Take the average pace and average heart rate from one continuous block of steady-to-threshold running \u2014 ten minutes or more, no surges. Enter them above.</p>';
     } else if (rec.error || rec.outOfRange) {
       h += '<div class="notice info"><span class="ic">i</span><span>' + esc(rec.error || rec.message) + '</span></div>';
     } else {
-      const cls = rec.verdict === 'agree' ? 'good' : 'warn';
-      h += '<div class="notice ' + (rec.verdict === 'agree' ? 'info' : 'warn') + '"><span class="ic">' + (rec.verdict === 'agree' ? '✓' : '!') + '</span>' +
+      h += '<div class="notice ' + (rec.verdict === 'agree' ? 'info' : 'warn') + '"><span class="ic">' + (rec.verdict === 'agree' ? '\u2713' : '!') + '</span>' +
         '<span><strong>' + esc(rec.headline) + '</strong><br>' + esc(rec.detail) + '</span></div>' +
         '<div class="kpis" style="margin:10px 0">' +
         kpi(U.fmtPace(rec.raceLt, un, false), 'Threshold from your race') +
         kpi(U.fmtPace(rec.impliedLt, un, false), 'Threshold implied by this run') +
         kpi((rec.deltaSec > 0 ? '+' : '') + Math.round(rec.deltaSec) + ' s/' + (un === 'mi' ? 'mi' : 'km'), 'Difference') +
         kpi(Math.round(rec.hrPct * 100) + '%', 'of your LTHR') +
-        '</div>' +
-        '<div class="small muted"><strong>Before you act on it:</strong><ul style="margin:4px 0 0;padding-left:18px">' +
+        '</div>';
+
+      h += '<div class="row" style="gap:8px;margin:0 0 12px"><button class="btn" id="chk-save">Add this reading to the record</button>' +
+        (log.length ? '<button class="btn" id="chk-clear">Clear the record (' + log.length + ')</button>' : '') + '</div>';
+
+      const sug = Z.suggest(zones, rec, planState(), log, Z.resolve);
+      if (sug) {
+        h += '<div class="panelnote small" style="margin-bottom:10px"><strong>What to do about it.</strong> ' + esc(sug.advice) + '</div>';
+        if (sug.actions.length) {
+          h += '<div class="altlist">';
+          sug.actions.forEach((act) => {
+            const rc = sug.recommend === act.id;
+            h += '<div class="alt" style="align-items:flex-start">' +
+              '<div style="flex:1"><div class="at">' + esc(act.label) +
+              (rc ? ' <span class="pill accent">suggested</span>' : '') +
+              (act.implausible ? ' <span class="pill">check this</span>' : '') + '</div>' +
+              '<div class="aw">' + esc(act.detail) + '</div>' +
+              '<div class="aw" style="margin-top:3px;opacity:.85"><em>' + esc(act.why) + '</em></div></div>' +
+              (act.apply ? '<button class="btn" data-apply="' + act.id + '">Apply</button>' : '') +
+              '</div>';
+          });
+          h += '</div>';
+        }
+      }
+
+      h += '<div class="small muted" style="margin-top:12px"><strong>Before you act on it:</strong><ul style="margin:4px 0 0;padding-left:18px">' +
         rec.caveats.map((c) => '<li>' + esc(c) + '</li>').join('') + '</ul></div>';
+    }
+
+    /* The record of past checks, and the way back from any change made from
+     * here. Both exist because one reading is not evidence and because a
+     * button that silently rewrites your zones needs an undo. */
+    if (log.length) {
+      h += '<div style="margin-top:14px"><div class="lbl">Readings on record</div>' +
+        '<div class="tblwrap"><table class="tbl"><thead><tr><th>Date</th><th class="num">Pace</th><th class="num">HR</th><th class="num">Min</th><th class="num">Implied threshold</th><th></th></tr></thead><tbody>';
+      log.forEach((r, i) => {
+        h += '<tr><td class="small">' + esc(r.date || '\u2014') + '</td>' +
+          '<td class="num mono">' + U.fmtPace(r.paceSec, un, false) + '</td>' +
+          '<td class="num">' + r.hr + '</td><td class="num">' + (r.min || '\u2014') + '</td>' +
+          '<td class="num mono">' + U.fmtPace(r.impliedLt, un, false) + '</td>' +
+          '<td class="num"><button class="btn tiny" data-dropchk="' + i + '">Remove</button></td></tr>';
+      });
+      h += '</tbody></table></div></div>';
+    }
+
+    const undo = Array.isArray(S.undoStack) ? S.undoStack : [];
+    if (undo.length) {
+      const last = undo[undo.length - 1];
+      h += '<div class="notice info" style="margin-top:12px"><span class="ic">\u21b6</span><span>' +
+        esc(last.label) + ' <button class="btn tiny" id="chk-undo" style="margin-left:8px">Undo</button></span></div>';
     }
     h += '</div></div>';
 
@@ -814,8 +905,89 @@
     });
     h += '</tbody></table></div></div><div class="bd small muted" style="padding-top:8px">The drift cap is the number not to exceed late in a session, when heart rate rises at constant pace. Crossing it means the session has changed intensity even though the watch pace has not.</div></div>';
 
+
+    (function () {
+      const rh = Number(S.restHr) || 0, mh = Number(S.maxHr) || 0;
+      if (!rh || !mh || mh <= rh) return;
+      const pct = (S.lthr - rh) / (mh - rh);
+      /* Karvonen's Z4 ceiling sits at 90% of reserve. If the LTHR is far from
+       * there, the two anchors cannot both be right, and the Karvonen bands
+       * will disagree with every other system on this page. */
+      if (Math.abs(pct - 0.90) <= 0.04) return;
+      const at90 = Math.round(rh + 0.90 * (mh - rh));
+      h += '<div class="notice warn"><span class="ic">!</span><span><strong>Your three heart-rate numbers do not quite agree.</strong> ' +
+        'An LTHR of ' + S.lthr + ' sits at ' + Math.round(pct * 100) + '% of your reserve, where Karvonen puts its threshold boundary at 90% \u2014 ' + at90 + ' bpm for you. ' +
+        (pct > 0.94
+          ? 'Either the maximum is set too low, or the LTHR too high. A maximum taken from an age formula rather than measured in a hard race is the usual culprit.'
+          : 'Either the maximum is set too high, or the LTHR too low. An LTHR guessed rather than taken from a 30-minute time trial is the usual culprit.') +
+        ' Until they line up, Karvonen will disagree with every %LTHR system here, and the disagreement is in the inputs rather than the methods.</span></div>';
+    })();
+
     $('tab-zones').innerHTML = h;
     const bindChk = (id, fn) => { const el = $(id); if (el) el.onchange = () => { fn(el.value); render(); }; };
+
+    /* ---- acting on a zone check ---- */
+
+    const logRow = () => {
+      const p = U.parseClock(S.checkPace || '');
+      const sec = p ? (S.unit === 'mi' ? p / U.MILE * 1000 : p) : null;
+      if (!sec || !S.checkHr) return null;
+      const r = Z.reconcile(zones, sec, Number(S.checkHr), Number(S.checkMin) || null);
+      if (!r || r.error || r.outOfRange) return null;
+      return { date: U.todayISO(), paceSec: sec, hr: Number(S.checkHr), min: Number(S.checkMin) || null, impliedLt: r.impliedLt };
+    };
+
+    if ($('chk-save')) $('chk-save').onclick = () => {
+      const row = logRow();
+      if (!row) return;
+      S.checkLog = (Array.isArray(S.checkLog) ? S.checkLog : []).concat([row]).slice(-12);
+      save(); render();
+    };
+    if ($('chk-clear')) $('chk-clear').onclick = () => { S.checkLog = []; save(); render(); };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dropchk]'), (el) => {
+      el.onclick = () => {
+        const i = Number(el.getAttribute('data-dropchk'));
+        S.checkLog = (S.checkLog || []).filter((_, j) => j !== i);
+        save(); render();
+      };
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-apply]'), (el) => {
+      el.onclick = () => {
+        const p = U.parseClock(S.checkPace || '');
+        const sec = p ? (S.unit === 'mi' ? p / U.MILE * 1000 : p) : null;
+        if (!sec || !S.checkHr) return;
+        const r = Z.reconcile(zones, sec, Number(S.checkHr), Number(S.checkMin) || null);
+        const sug = r && !r.error && !r.outOfRange ? Z.suggest(zones, r, planState(), S.checkLog || [], Z.resolve) : null;
+        const act = sug && sug.actions.find((x) => x.id === el.getAttribute('data-apply'));
+        if (!act || !act.apply) return;
+
+        /* Snapshot only the fields the change touches, so an undo cannot
+         * quietly revert edits made elsewhere in the meantime. */
+        const before = {};
+        Object.keys(act.apply).forEach((k) => { before[k] = S[k]; });
+        S.undoStack = (Array.isArray(S.undoStack) ? S.undoStack : []).concat([{
+          label: act.label + ' \u2014 ' + act.from + ' \u2192 ' + act.to + '.',
+          before: before
+        }]).slice(-5);
+
+        Object.keys(act.apply).forEach((k) => { S[k] = act.apply[k]; });
+        /* A reading that has just been acted on should not also keep arguing
+         * for the same change next time the tab is opened. */
+        S.checkLog = [];
+        save(); recompute(); render();
+      };
+    });
+
+    if ($('chk-undo')) $('chk-undo').onclick = () => {
+      const st = (S.undoStack || []).slice();
+      const last = st.pop();
+      if (!last) return;
+      Object.keys(last.before).forEach((k) => { S[k] = last.before[k]; });
+      S.undoStack = st;
+      save(); recompute(); render();
+    };
+
     bindChk('chk-pace', (v) => { S.checkPace = v; });
     bindChk('chk-hr', (v) => { S.checkHr = U.clamp(Number(v) || 0, 0, 230); });
     bindChk('chk-min', (v) => { S.checkMin = U.clamp(Number(v) || 20, 1, 300); });
@@ -1256,6 +1428,8 @@
     });
     $('sex-sel').onchange = () => { S.sex = $('sex-sel').value; render(); };
     num('lthr', 'lthr', 110, 220);
+    num('rest-hr', 'restHr', 0, 110);
+    num('max-hr', 'maxHr', 0, 230);
     $('pace-src').onchange = () => {
       S.paceSource = $('pace-src').value;
       if (S.paceSource === 'manual' && !S.manualPace) { recompute(); S.manualPace = Z.seedPace(zones); }

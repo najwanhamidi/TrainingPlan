@@ -120,7 +120,8 @@
     '8020': { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 4, cv: 3, vo2: 5 },
     coggan: { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, vo2: 4 },
     coros: { recovery: 0, easy: 1, steady: 1, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, vo2: 4 },
-    garmin: { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, vo2: 4 }
+    garmin: { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, vo2: 4 },
+    karvonen: { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, vo2: 4 }
   };
   /* Open-ended published zones (e.g. "< 85% LTHR") need a sensible floor or
    * ceiling before they can be used as a training target. */
@@ -350,9 +351,10 @@
     return { models, average, suggested, spread };
   }
 
-  function buildHrSets(lthr) {
+  function buildHrSets(lthr, hrOpts) {
     const systems = E.HR.systems.map((s) => {
-      const zones = E.HR.zonesFor(s, lthr);
+      const zones = E.HR.zonesFor(s, lthr, hrOpts);
+      if (!zones) return null;                 // reserve system without a max and resting HR
       const map = HR_MAP[s.id] || {};
       const training = {};
       Object.keys(map).forEach((k) => {
@@ -376,7 +378,7 @@
         training[k].wide = (training[k].max - training[k].min) > lthr * 0.17;
       });
       return { id: s.id, name: s.name, src: s.src, zones, training };
-    });
+    }).filter(Boolean);
 
     const average = {};
     ZONE_KEYS.forEach((k) => {
@@ -500,7 +502,167 @@
     return {
       verdict, headline, detail, caveats,
       hrPct, frac, impliedLt, raceLt: ltPace, deltaSec, pct,
+      obsPaceSec, obsHr, obsMinutes,
       nearest: pts.reduce((best, p) => (Math.abs(p.hr - hrPct) < Math.abs(best.hr - hrPct) ? p : best), pts[0])
+    };
+  }
+
+
+  /* ------------------------------------------------------------------ *
+   * Acting on a zone check
+   *
+   * A check says the two anchors disagree. Fixing it means moving one of
+   * them, and which one is a judgement the runner has to make — so the app
+   * works out what each repair would cost and lets them choose, rather than
+   * silently picking.
+   * ------------------------------------------------------------------ */
+
+  /* Back-solve the race time whose model-derived threshold equals a target.
+   * Going through resolve() rather than inverting one formula keeps every
+   * model, the weather adjustment and the curated picks in play, so the
+   * whole app stays consistent afterwards. */
+  function solveRaceTimeFor(state, targetLtPace, resolveFn) {
+    if (!state || !state.race || !targetLtPace) return null;
+    const mid = (st) => {
+      const z = resolveFn(st);
+      const p = z && z.zones && z.zones.lt2 && z.zones.lt2.pace;
+      return p ? (p[0] + p[1]) / 2 : null;
+    };
+    const at = (t) => mid(Object.assign({}, state, { race: { distance: state.race.distance, time: t } }));
+    let lo = Math.max(60, state.race.time * 0.5), hi = state.race.time * 2;
+    const fLo = at(lo), fHi = at(hi);
+    if (fLo == null || fHi == null) return null;
+    /* A slower race time gives a slower threshold, so the function is
+     * monotonic and a plain bisection is enough. */
+    if (targetLtPace < Math.min(fLo, fHi) || targetLtPace > Math.max(fLo, fHi)) return null;
+    for (let i = 0; i < 24; i++) {
+      const m = (lo + hi) / 2;
+      if (at(m) < targetLtPace) lo = m; else hi = m;
+    }
+    const t = Math.round((lo + hi) / 2);
+    return { time: t, achieved: at(t) };
+  }
+
+  /* The LTHR at which the observed heart rate sits exactly where the
+   * observed pace sits on the pace ladder. */
+  function solveLthrFor(resolved, obsPaceSec, obsHr) {
+    const ltZone = resolved.zones.lt2 && resolved.zones.lt2.paceRaw;
+    if (!ltZone) return null;
+    const ltPace = (ltZone[0] + ltZone[1]) / 2;
+    const pts = ladder(ltPace);
+    /* frac is the multiplier that turns an observed pace into a threshold
+     * pace, so it runs the other way round from pace ÷ threshold. */
+    const frac = ltPace / obsPaceSec;
+    let hrPct = null;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const loF = Math.min(a.frac, b.frac), hiF = Math.max(a.frac, b.frac);
+      if (frac >= loF - 0.001 && frac <= hiF + 0.001) {
+        const t = (frac - a.frac) / (b.frac - a.frac);
+        hrPct = a.hr + U.clamp(t, 0, 1) * (b.hr - a.hr);
+        break;
+      }
+    }
+    if (hrPct == null || hrPct <= 0) return null;
+    return Math.round(obsHr / hrPct);
+  }
+
+  /* Several checks are worth more than one, so the summary works on all of
+   * them and says how much weight it deserves. */
+  function summariseChecks(log) {
+    const rows = (log || []).filter((r) => r && r.impliedLt > 0);
+    if (!rows.length) return null;
+    const vals = rows.map((r) => r.impliedLt).sort((a, b) => a - b);
+    const n = vals.length;
+    const median = n % 2 ? vals[(n - 1) / 2] : (vals[n / 2 - 1] + vals[n / 2]) / 2;
+    const spread = vals[n - 1] - vals[0];
+    /* Confidence is about agreement between readings, not their number: three
+     * readings scattered over 20 s/km say less than two that land together. */
+    const tight = spread <= 8;
+    const confidence = n >= 3 && tight ? 'good' : n >= 2 && tight ? 'fair' : 'weak';
+    return { n, median, spread, min: vals[0], max: vals[n - 1], confidence, rows };
+  }
+
+  function suggest(resolved, rec, state, log, resolveFn) {
+    resolveFn = resolveFn || resolve;
+    if (!rec || rec.error || rec.outOfRange) return null;
+
+    const sum = summariseChecks(log && log.length ? log : [{ impliedLt: rec.impliedLt }]);
+    const target = sum.median;
+    const raceLt = rec.raceLt;
+    const delta = target - raceLt;
+    const actions = [];
+
+    if (Math.abs(delta) <= 4) {
+      return {
+        summary: sum, target, delta, verdict: 'agree', actions, recommend: 'none',
+        advice: 'Nothing to change. Both anchors are telling the same story, so the paces in this plan are the paces to run. Check again after your next race, or if a few weeks of training start feeling harder than the numbers say they should.'
+      };
+    }
+
+    const slower = delta > 0;
+
+    /* Repair 1: move the race result. This re-derives every zone through
+     * every model, so it is the change that leaves the app self-consistent. */
+    const solved = solveRaceTimeFor(state, target, resolveFn);
+    if (solved) {
+      actions.push({
+        id: 'race',
+        label: 'Update my race result to match',
+        detail: 'Replaces your ' + U.fmtDistance(state.race.distance / 1000, state.unit) + ' time of ' + U.fmtClock(state.race.time) +
+          ' with ' + U.fmtClock(solved.time) + ' — the result that would produce the threshold these runs imply. Every zone, every model and every pace in the plan is recalculated from it.',
+        why: slower
+          ? 'Right if the race is simply old and you are not as sharp as it says. It is the honest option when the run felt as hard as the heart rate suggests.'
+          : 'Right if you have got fitter since that race, which is the usual reason for this direction.',
+        apply: { raceTime: solved.time },
+        from: U.fmtClock(state.race.time), to: U.fmtClock(solved.time)
+      });
+    }
+
+    /* Repair 2: move the heart-rate anchor instead. */
+    const newLthr = solveLthrFor(resolved, rec.obsPaceSec, rec.obsHr);
+    const jump = newLthr ? Math.abs(newLthr - resolved.lthr) : 0;
+    if (newLthr && jump >= 1 && newLthr > 100 && newLthr < 220) {
+      let why = slower
+        ? 'Right if you trust the race and think the LTHR was set too low — every heart-rate band in the plan has been sitting below where it should.'
+        : 'Right if you trust the race and think the LTHR was set too high.';
+      /* A threshold heart rate is not usually wrong by much. If believing the
+       * race demands a big move, the size of the move is itself evidence that
+       * the race, not the heart rate, is the stale anchor. */
+      if (jump > 8) {
+        why += ' But ' + jump + ' bpm is a large correction for a threshold heart rate, which rarely drifts that far. Needing a move that big is itself a reason to suspect the race result instead.';
+      }
+      actions.push({
+        id: 'lthr',
+        label: 'Update my LTHR instead',
+        detail: 'Moves your threshold heart rate from ' + resolved.lthr + ' to ' + newLthr + ' bpm. Paces stay exactly as they are; only the heart-rate bands move.',
+        why: why,
+        implausible: jump > 8,
+        apply: { lthr: newLthr },
+        from: resolved.lthr + ' bpm', to: newLthr + ' bpm'
+      });
+    }
+
+    actions.push({
+      id: 'wait',
+      label: 'Change nothing yet',
+      detail: 'Keep the reading on record and repeat the check on another day. Nothing in the plan moves.',
+      why: 'Almost always right after a single reading. Heat, fatigue, caffeine and a bad night all move heart rate by more than this difference.',
+      apply: null
+    });
+
+    const strength = sum.confidence;
+    const advice = strength === 'weak'
+      ? (sum.n > 1
+        ? 'Your ' + sum.n + ' readings disagree with each other by ' + Math.round(sum.spread) + ' s/km, which is more than the gap you are trying to measure. Something is varying between runs — heat, terrain, how fresh you were — so log a few more before moving anything.'
+        : 'This is one reading. It is enough to raise the question and not enough to answer it: repeat the check on two or three other days, and act on the pattern rather than on today.')
+      : strength === 'fair'
+        ? 'Two readings that land within ' + Math.round(sum.spread) + ' s/km of each other. That is a real signal, though a third would make it hard to argue with.'
+        : sum.n + ' readings agreeing to within ' + Math.round(sum.spread) + ' s/km. That is as good as this kind of field check gets — the difference is real, and acting on it is reasonable.';
+
+    return {
+      summary: sum, target, delta, verdict: rec.verdict, actions, advice,
+      recommend: strength === 'weak' ? 'wait' : (actions[0] && actions[0].id) || 'wait'
     };
   }
 
@@ -529,13 +691,14 @@
     { id: 'coggan', name: 'Andy Coggan', kind: 'system' },
     { id: 'coros', name: 'COROS', kind: 'system' },
     { id: 'garmin', name: 'Garmin (%LTHR)', kind: 'system' },
+    { id: 'karvonen', name: 'Karvonen (% heart-rate reserve)', kind: 'system', needsReserve: true, note: 'Available once you enter a resting and a maximum heart rate. The only system here anchored on heart-rate reserve rather than threshold, so it accounts for your resting heart rate.' },
     { id: 'manual', name: 'Manual entry', kind: 'manual', note: 'Your own bpm bands, seeded from whichever system you had selected.' }
   ];
 
   function resolve(state) {
     const unit = state.unit || 'km';
     const lthr = Math.round(Number(state.lthr) || 178);
-    const hrSets = buildHrSets(lthr);
+    const hrSets = buildHrSets(lthr, { maxHr: Number(state.maxHr) || null, restHr: Number(state.restHr) || null });
 
     let computed = null;
     let paceSets = { models: [], average: {}, suggested: {}, spread: {} };
@@ -660,7 +823,7 @@
   const API = {
     ZONE_META, ZONE_KEYS, zoneMeta, SPEED_FRACTION, HR_MAP, SUGGEST_NOTE,
     PACE_SOURCES, HR_SOURCES, WEATHER,
-    spreadFactor, ladder, reconcile, twoRaceResult, twoRaceWarnings, distanceForTime, deriveModelZones, buildPaceSets, buildHrSets, resolve, seedPace, seedHr
+    spreadFactor, ladder, reconcile, suggest, solveRaceTimeFor, solveLthrFor, summariseChecks, twoRaceResult, twoRaceWarnings, distanceForTime, deriveModelZones, buildPaceSets, buildHrSets, resolve, seedPace, seedHr
   };
   root.Zones = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

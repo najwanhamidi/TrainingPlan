@@ -558,6 +558,31 @@
     };
   }
 
+
+  // ---------------- 9) Manual exponent: one race, your own k ----------------
+  /* Every model here answers "what does this race time mean at other
+   * distances" with a fatigue exponent of its own choosing — Riegel's 1.06,
+   * Hansons' sliding 1.06–1.08, VDOT's curve. The two-race model fits the
+   * exponent from your own data, but needs a second race to do it.
+   *
+   * This lets you simply state it. Someone who has raced for years knows
+   * whether they hold pace over distance or fade, and that knowledge is
+   * worth more than a constant fitted to a 1977 road-race database.
+   *
+   * Reference points, from Riegel's own fits: 1.06 is the familiar generic
+   * value, 1.07732 what he fitted for running men and 1.08283 for running
+   * women, and 1.05352–1.06370 for men between 40 and 70. Below about 1.05
+   * means you fade unusually little over distance; above about 1.10 means
+   * you fade a lot, and is more often a sign that one of the two race times
+   * behind the number was not an honest effort. */
+  const MANUAL_K = { MIN: 1.00, MAX: 1.20, DEFAULT: 1.06, TYPICAL: [1.04, 1.10] };
+
+  function calcManualK(race, k) {
+    if (!race || !race.m || !race.t || !isFinite(k) || k <= 0) return null;
+    const predict = d => race.t * Math.pow(d / race.m, k);
+    return { id: 'manualk', predict, metrics: { k }, paces: null, sections: [] };
+  }
+
   // ---------------- Heart-rate zones (LTHR based) ----------------
   const HR = {
     systems: [
@@ -675,6 +700,12 @@
       try { results[M.id] = Object.assign({ name: M.name, short: M.short, url: M.url, how: M.how }, M.fn(race, opts)); }
       catch (e) { results[M.id] = { id: M.id, name: M.name, short: M.short, url: M.url, how: M.how, error: String(e) }; }
     }
+    let manualK = null;
+    if (input.manualK && isFinite(input.manualK.k)) {
+      manualK = calcManualK(race, input.manualK.k);
+      if (manualK) Object.assign(manualK, { name: 'Your own exponent', short: 'manual k', how: 'Projects your race with the fatigue exponent you set, rather than one fitted to somebody else.' });
+    }
+
     let two = null;
     if (input.race2 && input.race2.distance && input.race2.time) {
       two = calcTwoRace(race, { m: input.race2.distance, t: input.race2.time });
@@ -689,6 +720,11 @@
     dists.sort((a, b) => a.m - b.m);
     raceMethods.forEach(r => { r.races = dists.map(d => ({ k: d.k, label: d.label, m: d.m, t: r.predict(d.m) })); });
     if (two) two.races = dists.map(d => ({ k: d.k, label: d.label, m: d.m, t: two.predict(d.m), extra: two.sections[1].extra.fn(d.m) }));
+    if (manualK) {
+      const p = manualK.predict;
+      manualK.predict = d => (Math.abs(d - race.m) < 0.5 ? race.t : p(d));
+      manualK.races = dists.map(d => ({ k: d.k, label: d.label, m: d.m, t: manualK.predict(d.m) }));
+    }
 
     // overall comparison
     const pick = (list, key, cmp) => list.reduce((a, b) => (cmp(b[key], a[key]) ? b : a));
@@ -739,10 +775,10 @@
     const zones = thr ? { thr, source: input.thresholdPace ? 'your threshold pace' : 'average threshold pace of all calculators', pace: paceZones(thr) } : null;
     const hr = input.lthr ? HR.compare(input.lthr) : null;
 
-    return { input, race, methods: METHODS.map(M => M.id), results, two, overall, zones, hr, dists };
+    return { input, race, methods: METHODS.map(M => M.id), results, two, manualK, overall, zones, hr, dists };
   }
 
-  const API = { MILE, MARATHON, HALF, STD, INPUT_DIST, CATS, METHODS, HR, VDOT, TIN, MC, HAN, E8020, CAM, VV, compute, criticalSpeed, fmtClock, paceZones };
+  const API = { MILE, MARATHON, HALF, STD, INPUT_DIST, CATS, METHODS, HR, VDOT, TIN, MC, HAN, E8020, CAM, VV, MANUAL_K, calcManualK, compute, criticalSpeed, fmtClock, paceZones };
   root.PaceEngine = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

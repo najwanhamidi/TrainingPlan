@@ -1290,6 +1290,83 @@ t('the marathon model is slower than Riegel across the recreational range', () =
   });
 });
 
+
+/* ================= manual fatigue exponent ================= */
+const kState = { unit: 'km', lthr: 178, sex: 'm', race: { distance: 21097.5, time: 5100 }, paceSource: 'suggested', hrSource: 'suggested', weather: 'ideal' };
+
+t('the manual exponent appears only when it is switched on', () => {
+  const off = Z.resolve(kState);
+  ok(!off.paceSets.models.some((m) => m.id === 'manualk'), 'leaked in while off');
+  const noVal = Z.resolve(Object.assign({}, kState, { useManualK: true, manualK: null }));
+  ok(!noVal.paceSets.models.some((m) => m.id === 'manualk'), 'resolved with no value');
+  const on = Z.resolve(Object.assign({}, kState, { useManualK: true, manualK: 1.09 }));
+  ok(on.paceSets.models.some((m) => m.id === 'manualk'), 'missing when on');
+});
+t('the exponent does what an exponent is supposed to do', () => {
+  const at = (k) => {
+    const z = Z.resolve(Object.assign({}, kState, { useManualK: true, manualK: k }));
+    return z.computed.manualK.predict;
+  };
+  // the race itself is always echoed back unchanged, whatever k is
+  [1.02, 1.06, 1.12].forEach((k) => near(at(k)(21097.5), 5100, 1, 'k = ' + k + ' moved the input race'));
+  // a bigger exponent means fading more: slower long, faster short
+  let lastLong = 0, lastShort = Infinity;
+  [1.02, 1.06, 1.10, 1.14].forEach((k) => {
+    const p = at(k);
+    ok(p(42195) > lastLong, 'a higher k did not slow the marathon');
+    ok(p(5000) < lastShort, 'a higher k did not speed up the 5 km');
+    lastLong = p(42195); lastShort = p(5000);
+  });
+  // k = 1.06 must agree with the plain Riegel projection
+  near(at(1.06)(42195), 5100 * Math.pow(42195 / 21097.5, 1.06), 1);
+});
+t('a manual exponent reproduces a two-race fit when given its own k', () => {
+  const two = Object.assign({}, kState, { race2: { distance: 10000, time: 2250 } });
+  const zTwo = Z.resolve(two);
+  const fitted = zTwo.computed.two.metrics.k;
+  ok(isFinite(fitted), 'no fitted exponent');
+  const zK = Z.resolve(Object.assign({}, two, { useManualK: true, manualK: fitted }));
+  const mk = zK.paceSets.models.find((m) => m.id === 'manualk');
+  const tr = zK.paceSets.models.find((m) => m.id === 'tworace');
+  ok(mk && tr, 'both models should be present');
+  // the two-race model derives its threshold the same way, from the same exponent
+  near(mk.zones.lt2[0], tr.zones.lt2[0], 1.5, 'the same exponent gave a different threshold');
+  near(mk.zones.lt2[1], tr.zones.lt2[1], 1.5);
+});
+t('the manual exponent produces a complete, ordered zone ladder', () => {
+  const z = Z.resolve(Object.assign({}, kState, { useManualK: true, manualK: 1.085, paceSource: 'manualk' }));
+  const m = z.paceSets.models.find((x) => x.id === 'manualk');
+  Z.ZONE_KEYS.forEach((k) => {
+    const b = m.zones[k];
+    ok(b && b[0] > 0 && b[1] >= b[0], 'bad band for ' + k + ' : ' + JSON.stringify(b));
+  });
+  // and selecting it must drive the resolved zones
+  ok(z.zones.lt2.pace[0] > 0, 'selecting the manual exponent gave no threshold');
+  const other = Z.resolve(Object.assign({}, kState, { useManualK: true, manualK: 1.02, paceSource: 'manualk' }));
+  ok(Math.abs(other.zones.lt2.pace[0] - z.zones.lt2.pace[0]) > 0.5, 'changing k did not move the resolved zones');
+});
+t('it warns about exponents that will mislead', () => {
+  const W = (k, race, fitted) => Z.manualKWarnings(k, race || kState.race, fitted);
+  eq(W(1.06).length, 0, 'warned about the generic value');
+  eq(W(1.075).length, 0, 'warned about a perfectly ordinary value');
+  ok(W(1.02).length > 0, 'did not warn about an implausibly low exponent');
+  ok(W(1.15).length > 0, 'did not warn about an implausibly high exponent');
+  // projecting a long way in the wrong direction
+  ok(W(1.09, { distance: 42195 }).some((x) => /come out slow/.test(x)), 'no warning for a high k from a long race');
+  ok(W(1.04, { distance: 5000 }).some((x) => /marathon/.test(x)), 'no warning for a low k from a short race');
+  // and a fitted value that disagrees
+  ok(W(1.06, kState.race, 1.095).some((x) => /1\.095/.test(x)), 'did not surface the fitted exponent');
+  eq(W(1.06, kState.race, 1.062).length, 0, 'warned about a fitted value that effectively agrees');
+});
+t('the manual exponent is offered as a pace source and is bounded', () => {
+  const src = Z.PACE_SOURCES.find((x) => x.id === 'manualk');
+  ok(src && src.needsK, 'the source is not gated on an exponent being set');
+  ok(E.MANUAL_K.MIN < E.MANUAL_K.DEFAULT && E.MANUAL_K.DEFAULT < E.MANUAL_K.MAX, 'bad bounds');
+  eq(E.calcManualK(null, 1.06), null);
+  eq(E.calcManualK({ m: 5000, t: 1200 }, NaN), null);
+  eq(E.calcManualK({ m: 5000, t: 1200 }, 0), null);
+});
+
 /* ================= exports ================= */
 t('ICS output is well formed', () => {
   const p = Pl.plan(baseState, Zres);

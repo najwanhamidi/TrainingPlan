@@ -212,6 +212,24 @@ Every change is **undoable**, and the undo snapshots only the fields the change 
 
 **One reading is not evidence.** You can now keep a record of checks, and the suggestion works from their median rather than from whatever you typed last. Confidence is judged on whether the readings *agree*, not how many there are — three readings scattered over 20 s/km say less than two that land together, and the app will not recommend a change off a weak signal. With a single reading it always recommends doing nothing yet.
 
+## Setting the fatigue exponent yourself
+
+Every model here answers "what does this race time mean at other distances" with a fatigue exponent of its own choosing — Riegel's 1.06, Hansons' sliding 1.06–1.08, VDOT's curve. The two-race model fits the exponent from your own results, but needs a second race to do it.
+
+You can now simply state it. Someone who has raced for years knows whether they hold pace over distance or fade, and that is worth more than a constant fitted to a 1977 road-race database.
+
+A manual exponent becomes a **full pace source**, deriving every zone the same way the two-race model does — threshold read off your projection at 60 minutes, critical velocity at 30, VO₂max at 10 — minus critical speed and D′, which genuinely need two efforts and cannot be conjured from a number you typed. A test asserts the equivalence: set k to the value your two races fit, and the manual model reproduces the two-race threshold.
+
+Reference points are one click away: **1.060** generic, **1.077** Riegel's own fit for running men, **1.083** for running women, **1.059** for men between 40 and 70. If a two-race fit exists, the panel offers to adopt it.
+
+It tells you what the number is doing as you move it — the marathon, 10 km and 5 km times your race projects at that exponent — and it pushes back when the value will mislead:
+
+- Outside the usual 1.04–1.10, with which direction is implausible and why.
+- A **high** exponent projected from a **long** race, or a **low** one from a **short** race. These are the two combinations that quietly produce nonsense, and the marathon is where low exponents do their damage.
+- A manual value that disagrees with the exponent your own two races actually fit. Your results are better evidence than a typed number, and the app says so.
+
+What a manual exponent deliberately does **not** touch: the named models keep their own constants, because a Riegel column with someone else's exponent in it is not Riegel. The Vickers–Vertosick marathon model also keeps k = 1.07, which is baked into its published regression — changing it would not be that model any more.
+
 ## Two more models
 
 **Karvonen (% heart-rate reserve).** The six existing heart-rate systems are all anchored on LTHR. Karvonen is anchored on the reserve between your resting and maximum heart rate, which makes it the only one here that accounts for resting heart rate — and in practice the most conservative about keeping easy runs easy. It needs a resting and a maximum heart rate, and is simply absent until you give both; it never guesses a maximum from your age.
@@ -325,7 +343,7 @@ Open the live site and use *Add to Home Screen*. It installs as a PWA and works 
 node tests/run.js
 ```
 
-130 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides, and every export format including the intervals.icu step syntax, the treadmill XML shape and the zip encoder. CI runs them on every push before deploying.
+136 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides, and every export format including the intervals.icu step syntax, the treadmill XML shape and the zip encoder. CI runs them on every push before deploying.
 
 ---
 

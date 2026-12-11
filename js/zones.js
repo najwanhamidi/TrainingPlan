@@ -262,6 +262,54 @@
     };
   }
 
+
+  /* ------------------------------------------------------------------ *
+   * Manual exponent
+   *
+   * The same derivation as the two-race model, from a single race and a
+   * stated exponent. No critical speed or D′: those need two efforts, and
+   * an exponent you typed cannot conjure a second data point.
+   * ------------------------------------------------------------------ */
+  function manualKResult(mk) {
+    if (!mk || !mk.predict || !mk.metrics || !isFinite(mk.metrics.k)) return null;
+    const paceAt = (secs) => {
+      const d = distanceForTime(mk.predict, secs);
+      return d > 400 ? secs / d * 1000 : null;
+    };
+    const lt = paceAt(3600), vvo2 = paceAt(600), cv30 = paceAt(1800);
+    if (!lt || !vvo2 || !cv30) return null;
+    return {
+      metrics: {
+        lt: lt, ltEst: true,
+        cv: cv30, cvEst: true,
+        vvo2: vvo2, vvo2Est: true,
+        k: mk.metrics.k
+      },
+      paces: { marathon: mk.predict(42195) / 42.195 }
+    };
+  }
+
+  function manualKWarnings(k, race, fittedK) {
+    const w = [];
+    const T = E.MANUAL_K.TYPICAL;
+    if (k < T[0] || k > T[1]) {
+      w.push('An exponent of ' + k.toFixed(3) + ' is outside the usual ' + T[0].toFixed(2) + '–' + T[1].toFixed(2) + ' range. ' +
+        (k < T[0]
+          ? 'That says you barely slow down as the distance grows, which is rarer than it feels — it is worth checking against an actual long race before training off it.'
+          : 'That says you fade a long way over distance. It is possible, but it is more often a sign that the race behind it was run below your current level.'));
+    }
+    if (race && race.distance >= 30000 && k > 1.07) {
+      w.push('You are projecting from a race of ' + Math.round(race.distance / 1000) + ' km with an exponent above 1.07. Exponents above the generic value stretch long races further still, so your shorter-distance paces will come out slow. Projecting down from a long race usually wants a lower exponent, not a higher one.');
+    }
+    if (race && race.distance <= 5000 && k < 1.06) {
+      w.push('You are projecting from a short race with an exponent below the generic 1.06, which will predict marathon times most runners cannot hold. The marathon is where low exponents do their damage.');
+    }
+    if (fittedK != null && isFinite(fittedK) && Math.abs(fittedK - k) > 0.015) {
+      w.push('Your two races actually fit an exponent of ' + fittedK.toFixed(3) + ', which is ' + (fittedK > k ? 'higher' : 'lower') + ' than the ' + k.toFixed(3) + ' you have set. Your own two results are better evidence than a typed number.');
+    }
+    return w;
+  }
+
   /* Honest caveats on the fit, recomputed here so the UI can show them. */
   function twoRaceWarnings(r1, r2, k, dprime) {
     const w = [];
@@ -295,6 +343,20 @@
         zones: d.zones, native: d.native, metrics: res.metrics || {}
       });
     });
+    const mk = manualKResult(computed.manualK);
+    if (mk) {
+      const d = deriveModelZones(mk);
+      if (d) {
+        models.push({
+          id: 'manualk', name: 'Your own exponent (k = ' + mk.metrics.k.toFixed(3) + ')', short: 'manual k',
+          url: null, manualK: true,
+          how: 'Projects your race with the fatigue exponent you set, k = ' + mk.metrics.k.toFixed(3) + ', instead of one fitted to other runners. ' +
+            'Threshold is read off that projection at 60 minutes, critical velocity at 30 and VO₂max at 10 — the same derivation the two-race model uses, without the critical-speed fit, which needs a second race.',
+          zones: d.zones, native: d.native, metrics: mk.metrics
+        });
+      }
+    }
+
     const tr = twoRaceResult(computed.two, state && state.race, state && state.race2);
     if (tr) {
       const d = deriveModelZones(tr);
@@ -679,6 +741,7 @@
     { id: 'riegel', name: 'Riegel / RunnersCalc', kind: 'model' },
     { id: '8020', name: '80/20 Endurance', kind: 'model' },
     { id: 'cameron', name: 'Cameron', kind: 'model' },
+    { id: 'manualk', name: 'Your own exponent (manual k)', kind: 'model', needsK: true, note: 'Available once you set an exponent yourself. Projects your race with the fatigue exponent you choose rather than one fitted to other runners.' },
     { id: 'tworace', name: 'Two-race model (your own exponent)', kind: 'model', needsRace2: true, note: 'Available once you enter a second race. Uses your own distance–time relationship rather than a generic exponent.' },
     { id: 'manual', name: 'Manual entry', kind: 'manual', note: 'Your own numbers, seeded from whichever source you had selected.' }
   ];
@@ -708,7 +771,8 @@
         computed = E.compute({
           distance: state.race.distance, time: state.race.time, sex: state.sex || 'm',
           lthr, thresholdPace: state.thresholdPace || null,
-          race2: state.race2 && state.race2.distance > 0 && state.race2.time > 0 ? state.race2 : null
+          race2: state.race2 && state.race2.distance > 0 && state.race2.time > 0 ? state.race2 : null,
+          manualK: state.useManualK && isFinite(Number(state.manualK)) ? { k: Number(state.manualK) } : null
         });
         paceSets = buildPaceSets(computed, state);
         raceOk = paceSets.models.length > 0;
@@ -823,7 +887,7 @@
   const API = {
     ZONE_META, ZONE_KEYS, zoneMeta, SPEED_FRACTION, HR_MAP, SUGGEST_NOTE,
     PACE_SOURCES, HR_SOURCES, WEATHER,
-    spreadFactor, ladder, reconcile, suggest, solveRaceTimeFor, solveLthrFor, summariseChecks, twoRaceResult, twoRaceWarnings, distanceForTime, deriveModelZones, buildPaceSets, buildHrSets, resolve, seedPace, seedHr
+    spreadFactor, ladder, reconcile, suggest, solveRaceTimeFor, solveLthrFor, summariseChecks, twoRaceResult, manualKResult, manualKWarnings, twoRaceWarnings, distanceForTime, deriveModelZones, buildPaceSets, buildHrSets, resolve, seedPace, seedHr
   };
   root.Zones = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

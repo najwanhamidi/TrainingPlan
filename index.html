@@ -98,6 +98,25 @@
           <div class="small muted" id="race2-note"></div>
         </div>
 
+        <label class="chk" style="margin-top:4px"><input type="checkbox" id="use-manual-k"><span><span class="t">Set the fatigue exponent myself (optional)</span><span class="d">The exponent k decides how much you are assumed to slow down as the distance grows. Every model here picks one for you; this lets you state your own.</span></span></label>
+        <div id="manual-k-box" class="hidden" style="border-left:2px solid var(--line);padding-left:10px;margin-bottom:11px">
+          <label class="fld"><span class="lbl">Exponent k</span>
+            <div class="row">
+              <input type="range" id="manual-k-range" min="1.00" max="1.20" step="0.001" value="1.06" style="flex:1">
+              <input type="number" id="manual-k" min="1.00" max="1.20" step="0.001" value="1.06" style="width:90px">
+            </div>
+          </label>
+          <div class="small muted" id="manual-k-ref"></div>
+          <div class="row" style="gap:6px;margin:6px 0 2px;flex-wrap:wrap">
+            <button class="btn tiny" data-setk="1.06">1.060 generic</button>
+            <button class="btn tiny" data-setk="1.07732">1.077 Riegel, men</button>
+            <button class="btn tiny" data-setk="1.08283">1.083 Riegel, women</button>
+            <button class="btn tiny" data-setk="1.05861">1.059 masters men</button>
+            <button class="btn tiny hidden" id="adopt-fitted-k"></button>
+          </div>
+          <div class="small muted" id="manual-k-note"></div>
+        </div>
+
         <label class="fld"><span class="lbl">When was it? <span class="muted">(optional — lets the app warn you when it goes stale)</span></span><input type="date" id="race-date-1"></label>
 
         <label class="fld"><span class="lbl">Sex (used only by the Tinman rating)</span>

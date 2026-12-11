@@ -54,6 +54,8 @@
     undoStack: [],
     restHr: 0,
     maxHr: 0,
+    useManualK: false,
+    manualK: 1.06,
     excludeHills: false,
     /* Export preferences are sticky: the options panel and the per-session
      * menu are two ways into the same settings, and a belt's top speed is
@@ -215,9 +217,12 @@
     } else { $('variant-box').classList.add('hidden'); }
 
     const haveTwo = !!(zones.paceSets.models || []).some((m) => m.id === 'tworace');
-    $('pace-src').innerHTML = Z.PACE_SOURCES.filter((x) => !x.needsRace2 || haveTwo)
-      .map((x) => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('');
+    const haveK = !!(zones.paceSets.models || []).some((m) => m.id === 'manualk');
+    $('pace-src').innerHTML = Z.PACE_SOURCES
+      .filter((x) => (!x.needsRace2 || haveTwo) && (!x.needsK || haveK))
+      .map((x) => '<option value="' + x.id + '">' + esc(x.id === 'manualk' && haveK ? 'Your own exponent (k = ' + Number(S.manualK).toFixed(3) + ')' : x.name) + '</option>').join('');
     if (S.paceSource === 'tworace' && !haveTwo) S.paceSource = 'suggested';
+    if (S.paceSource === 'manualk' && !haveK) S.paceSource = 'suggested';
 
     $('use-race2').checked = !!S.useRace2;
     $('race2-box').classList.toggle('hidden', !S.useRace2);
@@ -245,6 +250,37 @@
     $('race-s').value = Math.round(t % 60);
     $('sex-sel').value = S.sex;
     $('lthr').value = S.lthr;
+    /* ---- fatigue exponent ---- */
+    $('use-manual-k').checked = !!S.useManualK;
+    $('manual-k-box').classList.toggle('hidden', !S.useManualK);
+    $('manual-k').value = S.manualK;
+    $('manual-k-range').value = S.manualK;
+    if (S.useManualK) {
+      const k = Number(S.manualK), r = zones.computed && zones.computed.manualK;
+      const myRace = { distance: raceDistM(), time: S.raceTime };
+      const f = (s) => U.fmtClock(Math.round(s));
+      $('manual-k-ref').innerHTML = r
+        ? 'From your ' + U.fmtDistance(myRace.distance / 1000, S.unit) + ' this projects a <strong>' + f(r.predict(42195)) +
+          '</strong> marathon, <strong>' + f(r.predict(10000)) + '</strong> 10 km and <strong>' + f(r.predict(5000)) + '</strong> 5 km. ' +
+          (k > 1.062 ? 'Above the generic 1.060, so longer races are projected slower and shorter ones faster.'
+            : k < 1.058 ? 'Below the generic 1.060, so longer races are projected faster and shorter ones slower.'
+              : 'At the generic value, so this matches the plain Riegel projection.')
+        : 'Enter a race result above and this will show what the exponent projects.';
+
+      /* If the two races already fit an exponent, offering to adopt it is
+       * more useful than leaving the runner to copy the number across. */
+      const fitted = zones.computed && zones.computed.two && zones.computed.two.metrics && zones.computed.two.metrics.k;
+      const btn = $('adopt-fitted-k');
+      const showFit = fitted != null && isFinite(fitted) && Math.abs(fitted - k) > 0.0005;
+      btn.classList.toggle('hidden', !showFit);
+      if (showFit) { btn.textContent = fitted.toFixed(3) + ' \u2014 fitted from your two races'; btn.setAttribute('data-setk', fitted.toFixed(5)); }
+
+      const warn = Z.manualKWarnings(k, myRace, fitted);
+      $('manual-k-note').innerHTML = warn.length
+        ? warn.map((w) => '<div style="margin-top:4px">' + esc(w) + '</div>').join('')
+        : '';
+    }
+
     $('rest-hr').value = S.restHr || '';
     $('max-hr').value = S.maxHr || '';
     const rh = Number(S.restHr) || 0, mh = Number(S.maxHr) || 0;
@@ -1429,6 +1465,29 @@
     $('sex-sel').onchange = () => { S.sex = $('sex-sel').value; render(); };
     num('lthr', 'lthr', 110, 220);
     num('rest-hr', 'restHr', 0, 110);
+    $('use-manual-k').onchange = () => {
+      S.useManualK = $('use-manual-k').checked;
+      /* Turning it off must not strand the pace source on a model that has
+       * just stopped existing. */
+      if (!S.useManualK && S.paceSource === 'manualk') S.paceSource = 'suggested';
+      render();
+    };
+    const setK = (v) => {
+      /* Three decimals is the slider's own granularity, and the difference
+       * a fourth would make is under a second over a marathon. */
+      const n = U.clamp(Number(v) || E.MANUAL_K.DEFAULT, E.MANUAL_K.MIN, E.MANUAL_K.MAX);
+      S.manualK = Math.round(n * 1000) / 1000;
+      render();
+    };
+    $('manual-k').onchange = () => setK($('manual-k').value);
+    $('manual-k-range').oninput = () => { $('manual-k').value = $('manual-k-range').value; setK($('manual-k-range').value); };
+    /* The adopt button carries no data-setk in the markup — its value is
+     * only known once a two-race fit exists — so it is bound by id rather
+     * than swept up with the fixed presets. */
+    Array.prototype.forEach.call(document.querySelectorAll('[data-setk]'), (el) => {
+      el.onclick = () => setK(el.getAttribute('data-setk'));
+    });
+    $('adopt-fitted-k').onclick = () => setK($('adopt-fitted-k').getAttribute('data-setk'));
     num('max-hr', 'maxHr', 0, 230);
     $('pace-src').onchange = () => {
       S.paceSource = $('pace-src').value;

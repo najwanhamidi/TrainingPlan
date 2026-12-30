@@ -1368,32 +1368,46 @@ t('the manual exponent is offered as a pace source and is bounded', () => {
 });
 
 
-/* ================= NSA+ Evergreen follows the published rules ================= */
+/* ================= Norwegian singles methods follow the published rules ================= */
 const NSA_VARIANTS = ['balanced', 'threshold_heavy', 'speed_leaning'];
+const SINGLES = ['nsa_evergreen', 'nsa_pure', 'lgtit', 'tjelta_subt'].reduce((out, methodId) => {
+  const m = Meth.get(methodId);
+  return out.concat((m.variants || [{ id: null }]).map((v) => ({ methodId, variant: v.id })));
+}, []);
 const isHard = (d) => d.sessions.some((s) => s.quality >= 12);
-t('NSA+ never schedules more than three hard days in a week', () => {
-  NSA_VARIANTS.forEach((variant) => {
+t('singles methods never schedule more than three hard days in a week', () => {
+  SINGLES.forEach((sel) => {
     for (let r = 0; r < 7; r++) for (let l = 0; l < 7; l++) {
       if (r === l) continue;
-      const p = Pl.plan(Object.assign({}, baseState, { variant, restDay: r, longDay: l, durationValue: 12 }), Zres);
+      const p = Pl.plan(Object.assign({}, baseState, sel, { restDay: r, longDay: l, durationValue: 12 }), Zres);
       p.weeks.forEach((w) => {
         const n = w.days.filter(isHard).length;
-        ok(n <= 3, variant + ' rest ' + r + ' long ' + l + ' week ' + (w.index + 1) + ': ' + n + ' hard days');
+        ok(n <= 3, sel.methodId + '/' + sel.variant + ' rest ' + r + ' long ' + l + ' week ' + (w.index + 1) + ': ' + n + ' hard days');
       });
     }
   });
 });
-t('NSA+ has no back-to-back hard days unless the calendar forces one', () => {
+t('singles methods have no back-to-back hard days unless the calendar forces one', () => {
   // a Sunday or Monday long run with Tue, Thu or Sat off cannot avoid one pair a cycle
   const forced = (r, l) => (l === 0 || l === 1) && [2, 4, 6].indexOf(r) >= 0;
-  NSA_VARIANTS.forEach((variant) => {
+  SINGLES.forEach((sel) => {
     for (let r = 0; r < 7; r++) for (let l = 0; l < 7; l++) {
       if (r === l) continue;
-      const p = Pl.plan(Object.assign({}, baseState, { variant, restDay: r, longDay: l, durationValue: 12 }), Zres);
+      const p = Pl.plan(Object.assign({}, baseState, sel, { restDay: r, longDay: l, durationValue: 12 }), Zres);
       const hard = [].concat.apply([], p.weeks.map((w) => w.days.map(isHard)));
       const pairs = hard.filter((h, i) => h && hard[i + 1]).length;
-      ok(pairs <= (forced(r, l) ? 3 : 0), variant + ' rest ' + r + ' long ' + l + ': ' + pairs + ' back-to-back pairs');
+      const cycles = 12 / Meth.get(sel.methodId).cycleWeeks;
+      ok(pairs <= (forced(r, l) ? cycles : 0), sel.methodId + '/' + sel.variant + ' rest ' + r + ' long ' + l + ': ' + pairs + ' back-to-back pairs');
     }
+  });
+});
+t('Pure Norwegian Singles keeps the long run easy every week', () => {
+  Meth.get('nsa_pure').variants.forEach((v) => {
+    const p = Pl.plan(Object.assign({}, baseState, { methodId: 'nsa_pure', variant: v.id, durationValue: 24 }), Zres);
+    p.weeks.forEach((w) => {
+      eq(w.days.find((d) => d.role === 'long').sessions[0].id, 'long_easy');
+      eq(w.days.filter((d) => d.role === 'quality').length, 3);
+    });
   });
 });
 t('NSA+ easy long runs stay easy and quality time stays inside 25%', () => {

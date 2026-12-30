@@ -138,8 +138,8 @@
           : ['subt_short', 'subt_med', 'subt_long'];
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: q, long: i === 0 ? 'long_easy' : 'long_prog', easy: 'easy_strides',
-        note: i === 0 ? 'Three sub-T singles, long run easy.' : 'Same three singles; the long run finishes a little faster.'
+        q: q, long: 'long_easy', longPrefer: 'long_easy', guardLong: true, easy: 'easy_strides',
+        note: i === 0 ? 'Three sub-T singles and an easy long run.' : 'The same week again, so you can compare each session with the week before. The long run stays easy.'
       };
     }
   });
@@ -185,7 +185,7 @@
     tag: 'Research model',
     family: 'Sub-threshold',
     tid: 'threshold',
-    qualityDays: '3 per week',
+    qualityDays: '3 per week, counting a hard long run',
     summary: 'The published form of the Norwegian model: high-volume low-intensity running with threshold intervals whose intensity is set by a lactate concentration rather than by pace, rotating across the 2.0–3.5 mmol band.',
     bestFor: 'Anyone with a lactate meter, or who wants the heart-rate and pace proxies the paper describes.',
     research: 'Casado A, Foster C, Bakken M, Tjelta LI. "Does Lactate-Guided Threshold Interval Training within a High-Volume Low-Intensity Approach Represent the Next Step in the Evolution of Distance Running Training?" (2023).',
@@ -198,13 +198,17 @@
     cycleWeeks: 2,
     patternFor(i, o) {
       const v = (o && o.variant) || 'full_band';
-      const q = v === 'low_band' ? ['subt_long', 'subt_long', 'subt_med']
+      /* In week B the long run carries sub-T work, so it takes the place of
+       * one weekday session. It covers the lower half of the band, so that is
+       * the session it replaces where the variant has one to spare. */
+      const a = v === 'low_band' ? ['subt_long', 'subt_long', 'subt_med']
         : v === 'upper_band' ? ['subt_short', 'subt_short', 'subt_med']
           : ['subt_long', 'subt_med', 'subt_short'];
+      const q = i === 0 ? a : a.slice(1);
       return {
         label: i === 0 ? 'Week A' : 'Week B', q: q,
-        long: i === 0 ? 'long_easy' : 'long_subt', easy: 'easy_strides',
-        note: 'Set each session by concentration, not by the watch. If lactate (or heart rate) climbs through the session, the pace was wrong.'
+        long: i === 0 ? 'long_easy' : 'long_subt', longPrefer: i === 0 ? 'long_easy' : null, guardLong: true, easy: 'easy_strides',
+        note: (i === 0 ? '' : 'The third session of the week is inside the long run. ') + 'Set each session by concentration, not by the watch. If lactate (or heart rate) climbs through the session, the pace was wrong.'
       };
     }
   });
@@ -218,7 +222,7 @@
     tag: 'Low-impact',
     family: 'Sub-threshold',
     tid: 'threshold',
-    qualityDays: '3 per week',
+    qualityDays: '3 per week, counting a hard long run',
     summary: 'A sub-threshold week in which one or two sessions are run uphill or on an inclined treadmill, reaching the same lactate target at a lower speed and a much lower impact load.',
     bestFor: 'High threshold volume with sore or injury-prone legs, and for training in heat where flat pace targets become unrealistic.',
     research: 'Leif Inge Tjelta\'s work on elite Norwegian distance training, where inclined treadmill threshold running is a staple; supported by controlled trials showing uphill interval training improves running economy and VO₂max.',
@@ -227,10 +231,12 @@
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: ['subt_med', 'subt_short', 'subt_long'],
+        /* The progressive long run in week B replaces the flat short-rep
+         * session, which leaves both hill sessions in place. */
+        q: i === 0 ? ['subt_med', 'subt_short', 'subt_long'] : ['subt_med', 'subt_long'],
         prefer: { subt_med: 'subt_m_hill', subt_long: i === 1 ? 'subt_l_hill' : null },
-        long: i === 0 ? 'long_easy' : 'long_prog', easy: 'easy_strides',
-        note: 'The hill version of each session is pre-selected; swap it for the flat version any time from the alternatives list.'
+        long: i === 0 ? 'long_easy' : 'long_prog', longPrefer: i === 0 ? 'long_easy' : null, guardLong: true, easy: 'easy_strides',
+        note: (i === 0 ? '' : 'The progressive long run replaces the short-rep session. ') + 'The hill version of each session is pre-selected; swap it for the flat version any time from the alternatives list.'
       };
     }
   });

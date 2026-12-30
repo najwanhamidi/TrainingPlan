@@ -227,6 +227,8 @@ Version 2.9 corrected it against the public guides to that method. The rule it h
 
 Hard days are never back to back, including across the Sunday–Monday boundary, unless the rest day and long-run day make it impossible: a Sunday or Monday long run with Tuesday, Thursday or Saturday off forces one pair every four weeks.
 
+The same limit applies to three related methods. **Pure Norwegian Singles** keeps its long run easy every week. In week B of **LGTIT** and **Tjelta Sub-Threshold** the hard long run replaces a weekday session: one sub-T session in LGTIT, and the flat short-rep session in Tjelta, so both hill sessions stay.
+
 **Published paces (optional, off by default).** The two singles methods can use the community's race-pace equivalents: 3 min reps at 12–15 km pace, 6 min at 20 km to half-marathon pace, 10 min at 25–30 km pace. They are faster than this app's own sub-T paces, and the short reps land close to threshold pace, which is why they are opt-in. With a maximum heart rate entered, the option also applies the published easy-run limit of 70% of maximum.
 
 Sources: the [Norwegian Singles guide](https://norwegiansingles.run/Norwegian-Singles.pdf) and the [community archive of modifications](https://sites.google.com/view/sub-threshold/modifications). Copeland's book itself was not consulted.
@@ -362,7 +364,7 @@ Open the live site and use *Add to Home Screen*. It installs as a PWA and works 
 node tests/run.js
 ```
 
-144 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides, and every export format including the intervals.icu step syntax, the treadmill XML shape and the zip encoder. CI runs them on every push before deploying.
+145 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides, and every export format including the intervals.icu step syntax, the treadmill XML shape and the zip encoder. CI runs them on every push before deploying.
 
 ---
 

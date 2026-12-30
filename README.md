@@ -6,7 +6,7 @@ A training-plan generator for runners who **don't periodise** — who train week
 
 - 36 documented training methods, each as a rolling microcycle rather than a block
 - **Every method labelled for the race distances it is built for** — 800 m through ultra and trail
-- 138 interchangeable workouts across 33 stimuli, every recovery prescribed and justified
+- 163 interchangeable workouts across 37 stimuli, every recovery prescribed and justified
 - Pace zones from **7 race calculators**, heart-rate zones from **6 published systems** — pick any one, the average, a curated suggestion, or enter your own
 - Every workout offers alternatives that carry **the same stimulus**, so a swap changes how it feels, never what it trains
 - Every recovery states whether to **jog, float, walk or stand** — and why
@@ -42,7 +42,7 @@ Enter **one** recent race and the app runs it through seven independent calculat
 | **Cameron** | Dave Cameron's model — more conservative than Riegel over long distances |
 | **Two-race** *(optional)* | Fits **your own** distance–time exponent from two races instead of assuming the generic 1.06, plus critical speed and D′. The only model here calibrated to you rather than to a population |
 
-Each model is then asked for the **same twelve training zones**. Where a model publishes a value it is used directly; where it does not, the value is derived from *that model's own* anchors, never from another model's. The three sub-threshold tiers are set as fixed fractions of each model's own threshold speed, following the 2.0–3.5 mmol lactate ladder of the Norwegian model, so a sub-T pace can never cross that model's own LT2.
+Each model is then asked for the **same thirteen training zones**. Where a model publishes a value it is used directly; where it does not, the value is derived from *that model's own* anchors, never from another model's. The three sub-threshold tiers are set as fixed fractions of each model's own threshold speed, following the 2.0–3.5 mmol lactate ladder of the Norwegian model, so a sub-T pace can never cross that model's own LT2.
 
 You can then train from:
 
@@ -76,9 +76,13 @@ The offsets are now widened in proportion to how far your threshold pace sits be
 
 A useful sanity check falls out of it: for a trained marathoner the sub-T long tier lands on marathon pace, which is right — marathon pace *is* about 2.0–2.5 mmol.
 
-### The twelve training zones
+### The thirteen training zones
 
-Recovery · Easy/aerobic · Steady/LT1 · Marathon pace · Sub-T long reps · Sub-T medium reps · Sub-T short reps · Threshold/MLSS · Critical velocity · VO₂max · Repetition · Strides
+Recovery · Easy/aerobic · Steady/LT1 · Marathon pace · Sub-T long reps · Sub-T medium reps · Sub-T short reps · Threshold/MLSS · Critical velocity · Interval (3–5 min reps) · vVO₂max (short reps) · Repetition · Strides
+
+Interval pace and vVO₂max pace are separate on purpose. vVO₂max can only be raced for eight or nine minutes, so it suits reps of a minute or less. Reps of three to five minutes use interval pace: what you could race for 12–15 minutes. For a 1:25 half marathoner that is about 3:38/km against 3:30/km.
+
+A few sessions are set by race distance instead of by zone — 800 m pace, 1500 m pace, Horwill's five paces — and use your predicted pace for that distance.
 
 Heat and humidity ease the **paces** and leave the **heart-rate caps** alone, which is the right way round: in the tropics the HR cap is the real target and the watch pace is the casualty.
 
@@ -211,6 +215,18 @@ There are only two anchors to move, so there are only two repairs:
 Every change is **undoable**, and the undo snapshots only the fields the change touched, so it cannot quietly revert edits made elsewhere in the meantime.
 
 **One reading is not evidence.** You can now keep a record of checks, and the suggestion works from their median rather than from whatever you typed last. Confidence is judged on whether the readings *agree*, not how many there are — three readings scattered over 20 s/km say less than two that land together, and the app will not recommend a change off a weak signal. With a single reading it always recommends doing nothing yet.
+
+## How closely the methods follow their sources
+
+All 36 methods were reviewed in version 2.10. How far each was checked:
+
+- **Read against sources:** Norwegian double threshold, the singles family, Daniels, Seiler, Rønnestad, Billat, Hansons, Tinman, Pfitzinger, McMillan, Lydiard, Horwill, Iglói, Lok, Canova, Iten, ekiden, Koop, Maffetone, Gerschler, middle-distance training, the Mona and Jono fartleks, and the durability, strength and uphill research. These were articles, abstracts, interviews and published plans, not the original books.
+- **Lightly checked:** Hudson (hill-sprint guidance only), Magness (use of alternations only), Buchheit & Laursen (format list only), and cross-country and mountain training (general coaching guides).
+- **No single source exists:** the pyramidal, hybrid, durability, minimalist and threshold-plus-strength weeks are built from research findings, not from a named plan.
+- **Weekly layouts are often the app's own.** Several of these coaches never published a repeating week. Where the app arranged one from their principles, the method's research note says so.
+- **Volume is scaled.** Elite versions run twice a day. These fit one run a day unless the method is double threshold.
+
+---
 
 ## NSA+ Evergreen and the published method
 
@@ -364,7 +380,7 @@ Open the live site and use *Add to Home Screen*. It installs as a PWA and works 
 node tests/run.js
 ```
 
-145 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides, and every export format including the intervals.icu step syntax, the treadmill XML shape and the zip encoder. CI runs them on every push before deploying.
+163 tests covering the pace models against published values, zone ordering and monotonicity, every workout template at three slot lengths, every dose band, every method in both scheduling modes, distance-suitability data, back-to-back long-run weeks, taper behaviour, hill exclusion, terrain substitution, quality-day spacing across all 42 rest/long-day combinations, recovery-modality consistency rules, the fitness-scaled sub-threshold bands, the two-race fit and its critical-speed guard, load and monotony arithmetic, the volume solver, progression bounds, zone reconciliation, overrides, source-accuracy checks on the methods (interval pace, hard-day limits, what each method actually schedules), and every export format including the intervals.icu step syntax, the treadmill XML shape and the zip encoder. CI runs them on every push before deploying.
 
 ---
 
@@ -382,7 +398,10 @@ node tests/run.js
 - Casado A, Foster C, Bakken M, Tjelta LI. *Does lactate-guided threshold interval training within a high-volume low-intensity approach represent the next step in the evolution of distance running training?* (2023)
 - Rosenblat MA, Watt JA, Arnold JI, et al. *Which training intensity distribution intervention will produce the greatest improvements in maximal oxygen uptake and time-trial performance in endurance athletes? A systematic review and network meta-analysis of individual participant data.* Sports Medicine (2025)
 - Seiler S, et al. *Adaptations to aerobic interval training: interactive effects of exercise intensity and total work duration.* Scand J Med Sci Sports (2013)
-- Rønnestad BR, et al., on short versus long intervals and time near VO₂max
+- Almquist NW, et al. *Systemic and muscular responses to effort-matched short intervals and long intervals in elite cyclists.* Scand J Med Sci Sports (2020)
+- Fleckenstein D, et al. *Faster intervals, faster recoveries – intensified short VO₂max running intervals are inferior to traditional long intervals in terms of time spent above 90% VO₂max.* Front Sports Act Living (2024)
+- Smyth B, et al. on durability in 82,303 marathon runners. Sports Medicine (2022)
+- Buchheit M, Laursen PB. *High-intensity interval training, solutions to the programming puzzle.* Sports Medicine (2013)
 - Horwill F. *Five Pace Training Theory* / multi-tier system, British Milers' Club; and Long M, on its legacy and the four-second rule
 - Iglói M., via Magness S. (*Science of Running*) and contemporary accounts of Bob Schul's and László Tábori's training
 - Gerschler W. & Reindell H., the original interval method and its cardiac rationale
@@ -391,6 +410,8 @@ node tests/run.js
 - Spilsbury KL, et al. *Tapering strategies in elite British endurance runners.* Eur J Sport Sci (2015)
 - Llanos-Lagos C, et al. *The effect of strength training methods on middle- and long-distance runners' athletic performance.* Sports Medicine (2024)
 - Hunter B, et al. *Durability of parameters associated with endurance running in marathoners.* Eur J Sport Sci (2025); and Journal of Sports Sciences (2025) on biomechanical durability and decoupling
+- Ferley DD, Osborn RW, Vukovich MD. *The effects of uphill vs. level-grade high-intensity interval training on VO₂max, Vmax, VLT, and Tmax in well-trained distance runners.* J Strength Cond Res (2013)
+- Haugen T, et al. *Crossing the golden training divide: the science and practice of training world-class 800- and 1500-m runners.* Sports Medicine (2021)
 - Barnes KR, et al. *Effects of different uphill interval-training programs on running economy and performance.* Int J Sports Physiol Perform (2013)
 - Daniels J, *Daniels' Running Formula*; Pfitzinger P & Douglas S, *Advanced Marathoning*; Humphrey L, *Hansons Marathon Method*; Hudson B & Fitzgerald M, *Run Faster*; Verheul H & Lok K, *The Easy Interval Method*; Lydiard A, *Running to the Top*; Canova R, *Marathon Training: A Scientific Approach*
 

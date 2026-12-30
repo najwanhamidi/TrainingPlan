@@ -96,9 +96,17 @@
     subt_long: 3, subt_med: 3, subt_short: 4, subt_double_am: 3, subt_double_pm: 4,
     mp_tempo: 4, lt2_cont: 5, over_under: 5, cv: 5, fartlek: 5,
     vo2_long: 6, vo2_short: 6, hr_interval: 6, rep_speed: 5, special_endurance: 6,
-    hill_long: 5, hill_short: 2, vert: 3, downhill: 4
+    hill_long: 5, hill_short: 2, vert: 3, downhill: 4,
+    lt2_cruise: 5, aero_steady: 2, five_pace: 5, long_fartlek: 1
   };
-  const hardness = (s) => (typeof s === 'object' ? Math.max(INTENSITY[s.am] || 3, INTENSITY[s.pm] || 3) : (INTENSITY[s] != null ? INTENSITY[s] : 3));
+  /* A method can name a template instead of a stimulus; rank it by the
+   * stimulus it belongs to. */
+  const rankOf = (s) => {
+    if (INTENSITY[s] != null) return INTENSITY[s];
+    const t = Lib.BY_ID[s];
+    return t && INTENSITY[t.stim] != null ? INTENSITY[t.stim] : 3;
+  };
+  const hardness = (s) => (typeof s === 'object' ? Math.max(rankOf(s.am), rankOf(s.pm)) : rankOf(s));
 
   /* Stimuli that exist only as hill work. With hills excluded the planner
    * substitutes the nearest flat stimulus rather than silently serving a hill
@@ -126,14 +134,16 @@
     if (Lib.BY_ID[stim] && !Lib.BY_STIM[stim]) {
       const direct = Lib.BY_ID[stim];
       if (!(opts.excludeHills && direct.terrain === 'hill')) return direct;
-      stim = direct.stim;
+      return pickTemplate(direct.stim, Object.assign({}, opts, { prefer: null }));
     }
     if (opts.prefer && Lib.BY_ID[opts.prefer]) {
       const p = Lib.BY_ID[opts.prefer];
       if (!(opts.excludeHills && p.terrain === 'hill')) return p;
       stim = p.stim;
     }
-    let pool = (Lib.BY_STIM[stim] || []).filter((t) => !(opts.excludeHills && t.terrain === 'hill'));
+    /* Opt-in templates are written for one method. They stay available as
+     * alternatives, but only turn up on their own where a method names them. */
+    let pool = (Lib.BY_STIM[stim] || []).filter((t) => !t.optIn && !(opts.excludeHills && t.terrain === 'hill'));
     if (opts.avoid && opts.avoid.length) {
       const trimmed = pool.filter((t) => opts.avoid.indexOf(t.id) < 0);
       if (trimmed.length) pool = trimmed;
@@ -290,7 +300,7 @@
         // medium-long quality days first, then the ordinary quality slots
         if (mlPtr < midLong.length) {
           const stim = midLong[mlPtr++];
-          const t = pickTemplate(stim, { excludeHills, rotate: rot });
+          const t = pickTemplate(stim, { excludeHills, prefer: stim === 'long_easy' ? 'long_easy' : null, rotate: rot });
           entry.role = 'medium-long';
           entry.sessions.push(makeSession(t, args, { slotMin: Math.round(state.weekdayMin * 1.45 * dl.volume) }));
         } else {
@@ -315,12 +325,12 @@
       } else {
         entry.role = 'easy';
         let stim = pat.easy || 'easy';
-        if (pat.strides) stim = 'easy_strides';
         /* Hill sprints are near-maximal force work. One a week is plenty, and
          * two on consecutive days is a strength session nobody asked for. */
+        if (pat.strideDays != null && easyIdx >= pat.strideDays) stim = 'easy';
         const t = pickTemplate(stim, {
           excludeHills, prefer: pat.easyPrefer, rotate: weekIndex + easyIdx,
-          avoid: heavyUsed ? HEAVY_EASY : null
+          avoid: (heavyUsed || pat.hillSprints ? HEAVY_EASY : []).concat(pat.easyAvoid || [])
         });
         if (HEAVY_EASY.indexOf(t.id) >= 0) heavyUsed = true;
         easyIdx++;
@@ -769,7 +779,8 @@
       out.push({ level: 'warn', text: 'No recent race entered, so the pace models have nothing to work from. Enter a race result, or switch the pace source to manual.' });
     }
     const lowHrOk = method.tid === 'lowhr' && tidOf(perWeek).easy > 92;
-    if (shape !== method.tid && !lowHrOk && !(shape === 'pyramidal' && method.tid === 'threshold')) {
+    /* A mixed method has no single target shape, so there is nothing to miss. */
+    if (shape !== method.tid && method.tid !== 'mixed' && !lowHrOk && !(shape === 'pyramidal' && method.tid === 'threshold')) {
       out.push({ level: 'info', text: 'This method is described as ' + (Meth.TID[method.tid] || {}).label + ', but with your session lengths the plan comes out ' + (Meth.TID[shape] || {}).label.toLowerCase() + '. That is usually the weekday slot length — lengthen the easy runs to push it back towards the intended shape.' });
     }
     const avg = perWeek.reduce((a, w) => a + w.km, 0) / perWeek.length;

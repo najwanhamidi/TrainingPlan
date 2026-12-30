@@ -163,7 +163,7 @@ t('zone paces are ordered from slowest to fastest', () => {
    * (~2.0-2.5 mmol), so which one is nominally faster depends on the runner:
    * identical for a 2:30 marathoner, MP nearly 10 s/km slower for a 4:15 one.
    * They are therefore checked as an unordered pair rather than a sequence. */
-  const order = ['recovery', 'easy', 'steady', ['mp', 'subt_long'], 'subt_med', 'subt_short', 'lt2', 'cv', 'vo2', 'rep', 'strides'];
+  const order = ['recovery', 'easy', 'steady', ['mp', 'subt_long'], 'subt_med', 'subt_short', 'lt2', 'cv', 'ivl', 'vo2', 'rep', 'strides'];
   ['suggested', 'average', 'vdot', 'mcmillan', 'tinman', 'hansons', 'riegel', '8020', 'cameron'].forEach((src) => {
     const r = Z.resolve(Object.assign({}, baseState, { paceSource: src }));
     let prev = Infinity;
@@ -286,7 +286,7 @@ t('the two-race model produces a valid, correctly ordered zone ladder', () => {
     const m = r.paceSets.models.find((x) => x.id === 'tworace');
     ok(m, 'no two-race model for ' + p.join('/'));
     let prev = Infinity;
-    ['recovery', 'easy', 'steady', 'subt_long', 'subt_med', 'subt_short', 'lt2', 'cv', 'vo2'].forEach((k) => {
+    ['recovery', 'easy', 'steady', 'subt_long', 'subt_med', 'subt_short', 'lt2', 'cv', 'ivl', 'vo2'].forEach((k) => {
       ok(m.zones[k], 'missing ' + k);
       const mid = (m.zones[k][0] + m.zones[k][1]) / 2;
       ok(mid <= prev + 0.5, p.join('/') + ': ' + k + ' out of order');
@@ -1431,6 +1431,172 @@ t('NSA+ keeps above-threshold sessions off the days next to the long run', () =>
       ok(gap > 1, variant + ' long ' + longDay + ': ' + d.sessions[0].title + ' is next to the long run');
     }));
   }));
+});
+
+/* ================= methods match their sources ================= */
+const allPlans = (extra, fn) => Meth.METHODS.forEach((m) => (m.variants || [{ id: null }]).forEach((v) => {
+  const st = Object.assign({}, baseState, { methodId: m.id, variant: v.id, durationValue: 12 }, extra || {});
+  const z = Z.resolve(st);
+  fn(m, v.id, Pl.plan(st, z), z);
+}));
+const eachSession = (p, fn) => p.weeks.forEach((w) => w.days.forEach((d) => d.sessions.forEach((s) => fn(s, d, w))));
+const HM_TIMES = [4200, 5100, 6300, 7200, 8400];
+const secs = (g) => g.min * 60;
+
+t('interval pace is what you could race for about 12 to 15 minutes', () => {
+  HM_TIMES.forEach((time) => {
+    const z = Z.resolve(Object.assign({}, baseState, { race: { distance: 21097.5, time } }));
+    const mid = (z.zones.ivl.pace[0] + z.zones.ivl.pace[1]) / 2;
+    const predict = z.computed.results.vdot.predict;
+    const at = (min) => { const d = Z.distanceForTime(predict, min * 60); return min * 60 / d * 1000; };
+    ok(mid > at(10) && mid < at(18), 'HM ' + time + ': interval pace ' + U.fmtPace(mid, 'km') + ' is outside 10–18 minute race pace');
+  });
+});
+t('no session holds vVO2max pace for more than two minutes at a time', () => {
+  Lib.TEMPLATES.forEach((tpl) => {
+    const s = Lib.build(tpl.id, { zones: Zres.zones, unit: 'km', slotMin: 62 });
+    (s.segments || []).forEach((g) => {
+      if (g.phase !== 'WORK' || g.zone !== 'vo2' || g.band || /^\d+ × \d+ s/.test(g.text)) return;
+      ok(g.min <= 2.05, tpl.id + ' asks for ' + g.min + ' min at vVO2max pace');
+    });
+  });
+});
+t('no 3 to 5 minute rep outlasts five minutes, whatever the runner', () => {
+  HM_TIMES.forEach((time) => {
+    const z = Z.resolve(Object.assign({}, baseState, { race: { distance: 21097.5, time } }));
+    Lib.BY_STIM.vo2_long.forEach((tpl) => {
+      const s = Lib.build(tpl.id, { zones: z.zones, unit: 'km', slotMin: 62 });
+      s.segments.forEach((g) => { if (g.phase === 'WORK' && g.zone === 'ivl' && !g.band) ok(g.min <= 5.15, tpl.id + ' HM ' + time + ': ' + g.min + ' min rep'); });
+    });
+  });
+});
+t('no rep asks for more than three quarters of what you could race at that pace', () => {
+  HM_TIMES.forEach((time) => {
+    const z = Z.resolve(Object.assign({}, baseState, { race: { distance: 21097.5, time } }));
+    const predict = z.computed.results.vdot.predict;
+    const raceSecs = (pace) => {                       // how long this pace could be raced
+      let lo = 300, hi = 90000;
+      for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (predict(m) / m * 1000 < pace) lo = m; else hi = m; }
+      return predict(lo);
+    };
+    Lib.TEMPLATES.forEach((tpl) => {
+      if (tpl.terrain === 'hill') return;
+      const s = Lib.build(tpl.id, { zones: z.zones, unit: 'km', slotMin: LONG_SLOT.test(tpl.id) ? 122 : 62 });
+      (s.segments || []).forEach((g) => {
+        if (g.phase !== 'WORK' || !g.paceSec || g.zone === 'strides' || /^\d+ × /.test(g.text)) return;
+        const share = secs(g) / raceSecs(g.paceSec);
+        ok(share <= 0.76, tpl.id + ' HM ' + time + ': "' + g.text + '" is ' + Math.round(share * 100) + '% of race duration');
+      });
+    });
+  });
+});
+t('the 4 × 8 is run near 10 km pace, not at VO2max pace', () => {
+  const s = Lib.build('vo2_4x8', { zones: Zres.zones, unit: 'km', slotMin: 62 });
+  const g = s.segments.find((x) => x.phase === 'WORK');
+  const tenK = Zres.computed.results.vdot.predict(10000) / 10;
+  near(g.paceSec, tenK, 5, '4 × 8 pace');
+});
+t('sessions at a race pace use the predicted pace for that distance', () => {
+  const predicted = (m) => { const b = Zres.zones.racePace(m); return (b[0] + b[1]) / 2; };
+  [['se_2x300_300', 800], ['se_broken_800', 800], ['se_600s', 1500], ['hw_800', 800], ['hw_1500', 1500], ['hw_3k', 3000], ['hw_5k', 5000], ['hw_10k', 10000], ['hw_hm', 21097.5]].forEach(([id, m]) => {
+    const g = Lib.build(id, { zones: Zres.zones, unit: 'km', slotMin: 62 }).segments.find((x) => x.phase === 'WORK');
+    near(g.paceSec, predicted(m), 0.6, id);
+  });
+  near(predicted(21097.5), RACE.time / 21.0975, 3, 'half-marathon race pace');
+  ok(!Z.ZONE_KEYS.concat(Object.keys(Zres.zones)).includes('racePace'), 'race paces must not appear as a zone');
+});
+t('manual paces without an interval zone still get one', () => {
+  const manualPace = Z.seedPace(Zres);
+  delete manualPace.ivl;
+  const z = Z.resolve(Object.assign({}, baseState, { paceSource: 'manual', manualPace }));
+  const mid = (k) => (z.zones[k].pace[0] + z.zones[k].pace[1]) / 2;
+  ok(mid('ivl') > mid('vo2') && mid('ivl') < mid('cv'), 'interval pace should sit between VO2max and CV');
+  ok(z.zones.racePace(800), 'race paces need a stand-in under manual paces');
+});
+t('Billat 30/30 recovers at half speed', () => {
+  const s = Lib.build('vo2_3030', { zones: Zres.zones, unit: 'km', slotMin: 62 });
+  const on = s.segments.find((g) => g.phase === 'WORK'), off = s.segments.find((g) => /inside the set/.test(g.text));
+  near(off.paceSec / on.paceSec, 2, 0.01);
+});
+t('an easy long run is easy in every method unless the method asks for a lift', () => {
+  allPlans({ durationValue: 24 }, (m, v, p) => eachSession(p, (s) => {
+    if (s.id === 'long_easy_steady_fin') eq(m.id, 'pfitz_endurance', 'steady finish turned up in ' + m.id);
+  }));
+});
+t('no method schedules more than three hard days, or hard days back to back, in a normal week', () => {
+  /* Easy intervals, Iglói sets and strong aerobic runs are frequent by design. */
+  const soft = /^(eim_|igloi_set|aero_steady)/;
+  const hard = (d) => d.sessions.some((s) => s.quality >= 12 && !soft.test(s.stim));
+  [[5, 0], [0, 6], [1, 0]].forEach(([restDay, longDay]) => allPlans({ restDay, longDay }, (m, v, p) => {
+    const days = [].concat.apply([], p.weeks.map((w) => { ok(w.days.filter(hard).length <= 3, m.id + '/' + v + ' week ' + (w.index + 1)); return w.days.map(hard); }));
+    eq(days.filter((h, i) => h && days[i + 1]).length, 0, m.id + '/' + v + ' rest ' + restDay + ' long ' + longDay + ' back-to-back pairs');
+  }));
+});
+t('each corrected method schedules what its source describes', () => {
+  const ids = (methodId, variant) => {
+    const st = Object.assign({}, baseState, { methodId, variant: variant || null, durationValue: 12 });
+    const out = {};
+    eachSession(Pl.plan(st, Z.resolve(st)), (s) => { out[s.id] = (out[s.id] || 0) + 1; });
+    return out;
+  };
+  const has = (o, re) => Object.keys(o).some((k) => re.test(k));
+  let o = ids('norwegian_double', 'two_doubles');
+  ok(o.hill_20x200 === 12 && !has(o, /^long_(subt|mp|prog)/), 'Norwegian double: hills every Saturday, easy long run');
+  o = ids('daniels_cruise'); ok(!has(o, /^subt_/) && has(o, /^cruise_/), 'Daniels cruise must be at T pace');
+  o = ids('daniels_2q'); ok(!o.vo2_4x8 && !has(o, /^subt_/) && o.vo2_5x1k && has(o, /^rep_/), 'Daniels 2Q');
+  o = ids('hansons_sos'); ok(o.han_12x400 && o.han_strength_mile && !has(o, /^vo2_|^subt_/), 'Hansons');
+  o = ids('tinman_cv'); ok(o.mp_tinman_tempo && !has(o, /^lt2_/), 'Tinman');
+  o = ids('lok_eim'); eq(Object.keys(o).filter((k) => /^eim_/.test(k)).reduce((a, k) => a + o[k], 0), 48, 'four easy-interval days a week'); eq(o.long_fartlek_run, 12);
+  o = ids('igloi_sets'); ok(!has(o, /^(cv|vo2)_/), 'Iglói used neither 1 km reps nor 30/15');
+  o = ids('kenyan_iten', 'classic'); ok(!o.fart_jono && o.fart_iten_1_1 && o.fart_iten_2_1, 'Iten fartlek');
+  o = ids('polarized_hybrid'); ok(o.vo2_3015 !== 12, 'VO2max and CV alternate');
+  o = ids('durability_first'); ok(!has(o, /^subt_/), 'nothing hard on fresh legs');
+  o = ids('maf_base'); eq(Object.keys(o).filter((k) => /strides/.test(k)).length, 0, 'MAF has no strides');
+  o = ids('mountain_vert'); ok(has(o, /^downhill/), 'descending'); eq(o.downhill_reps + (o.downhill_long || 0) + (o.downhill_mixed || 0), 12, 'descending every week');
+  o = ids('subt_plus_strides'); ok(!o.easy_strides_hill && o.easy_plain === 12, 'two stride days, one plain');
+  o = ids('lydiard_evergreen'); ok(!has(o, /^subt_/) && has(o, /^steady_/), 'Lydiard strong run');
+});
+t('no method contradicts its own stated intensity shape at default settings', () => {
+  allPlans(null, (m, v, p) => ok(!p.summary.notices.some((n) => /is described as/.test(n.text)), m.id + '/' + v + ' says ' + m.tid + ', comes out ' + p.summary.shape));
+});
+t('Gerschler recoveries wait for a low heart rate, near his 120 bpm', () => {
+  const lbl = Lib.build('gerschler_200', { zones: Zres.zones, unit: 'km', slotMin: 62 }).segments.find((g) => g.phase === 'LBL').text;
+  const floor = Number(lbl.match(/falls to ≈ (\d+) bpm/)[1]);
+  near(floor, 120, 6, 'floor');
+});
+t('McMillan covers all four zones inside every fortnight', () => {
+  const st = Object.assign({}, baseState, { methodId: 'mcmillan_allround', variant: null, durationValue: 12 });
+  const p = Pl.plan(st, Z.resolve(st));
+  for (let i = 0; i < 12; i += 2) {
+    const stims = {};
+    p.weeks.slice(i, i + 2).forEach((w) => w.days.forEach((d) => d.sessions.forEach((s) => { stims[s.stim] = 1; })));
+    ok(stims.vo2_long && stims.rep_speed && stims.lt2_cruise, 'fortnight ' + (i / 2 + 1));
+  }
+});
+t('each Horwill fortnight runs its five paces once', () => {
+  Meth.get('horwill_five_pace').variants.forEach((v) => {
+    const st = Object.assign({}, baseState, { methodId: 'horwill_five_pace', variant: v.id, durationValue: 4 });
+    const p = Pl.plan(st, Z.resolve(st));
+    const seen = {};
+    p.weeks.slice(0, 2).forEach((w) => w.days.forEach((d) => d.sessions.forEach((s) => { if (s.stim === 'five_pace') seen[s.id] = (seen[s.id] || 0) + 1; })));
+    eq(Object.keys(seen).length, 5, v.id);
+    Object.keys(seen).forEach((k) => eq(seen[k], 1, v.id + ' ' + k));
+  });
+});
+t('hill sprints are never doubled up in the Hudson method', () => {
+  allPlans(null, (m, v, p) => { if (m.id === 'hudson_adaptive') p.weeks.forEach((w) => ok(!w.days.some((d) => d.sessions.some((s) => s.id === 'easy_strides_hill')) && w.days.filter((d) => d.addon).length === 1)); });
+});
+t('Canova alternations average out at marathon pace', () => {
+  const g = Lib.build('ou_km_alt', { zones: Zres.zones, unit: 'km', slotMin: 62 }).segments.filter((x) => x.phase === 'WORK');
+  const avg = g.reduce((a, x) => a + x.min, 0) * 60 / g.length;
+  const mp = (Zres.zones.mp.pace[0] + Zres.zones.mp.pace[1]) / 2;
+  near(avg, mp, 5);
+});
+t('a pace set by race distance exports with its own band', () => {
+  const s = Lib.build('hw_800', { zones: Zres.zones, unit: 'km', slotMin: 62 });
+  const g = s.segments.find((x) => x.phase === 'WORK');
+  const text = DX.icuWorkout(s, Zres, { paceStyle: 'absolute', rangeStyle: 'mid', padSec: 0 }).description;
+  ok(text.indexOf(DX.icuPace((g.band[0] + g.band[1]) / 2, 'km')) >= 0, 'expected ' + U.fmtPace(g.paceSec, 'km') + ' in the export');
 });
 
 /* ================= titles describe the workout ================= */

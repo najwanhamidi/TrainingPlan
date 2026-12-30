@@ -57,17 +57,22 @@
       lactate: '≈ 4.5–6 mmol/L', hr: [0.97, 1.015, 1.03]
     },
     {
-      key: 'vo2', label: 'VO₂max / interval', short: 'VO₂', color: '#a855f7', order: 9,
-      role: 'Time at or near VO₂max: cardiac output, stroke volume, Type IIa recruitment.',
+      key: 'ivl', label: 'Interval (3–5 min reps)', short: 'Int', color: '#d946ef', order: 9,
+      role: 'Long VO₂max reps: the pace you could race for about 12–15 minutes. Oxygen uptake still climbs to its maximum inside each rep, at a speed you can repeat.',
+      lactate: '> 6 mmol/L by the end of a session', hr: [0.98, 1.03, 1.05]
+    },
+    {
+      key: 'vo2', label: 'vVO₂max (short reps)', short: 'VO₂', color: '#a855f7', order: 10,
+      role: 'The speed that elicits VO₂max. For reps of a minute or less with short recoveries; held for longer it is close to a race.',
       lactate: '> 6 mmol/L', hr: [0.98, 1.04, 1.06]
     },
     {
-      key: 'rep', label: 'Repetition / speed', short: 'Rep', color: '#8b5cf6', order: 10,
+      key: 'rep', label: 'Repetition / speed', short: 'Rep', color: '#8b5cf6', order: 11,
       role: 'Running economy and anaerobic power; 200–800 m reps with full recovery.',
       lactate: 'not steady-state', hr: null
     },
     {
-      key: 'strides', label: 'Strides / sprints', short: 'Strides', color: '#64748b', order: 11,
+      key: 'strides', label: 'Strides / sprints', short: 'Strides', color: '#64748b', order: 12,
       role: 'Alactic neuromuscular work: tendon stiffness, recruitment, mechanics. HR is meaningless here.',
       lactate: 'alactic', hr: null
     }
@@ -115,20 +120,20 @@
   /* Which published zone of each HR system covers each training zone.
    * Index refers to PaceEngine.HR.systems[*].zones. */
   const HR_MAP = {
-    'friel-run': { recovery: 0, easy: [0, 1], steady: 2, mp: 2, subt_long: 3, subt_med: 3, subt_short: 3, lt2: 4, cv: 4, vo2: 5 },
-    'friel-bike': { recovery: 0, easy: [0, 1], steady: 2, mp: 2, subt_long: 3, subt_med: 3, subt_short: 3, lt2: 4, cv: 4, vo2: 5 },
-    '8020': { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 4, cv: 3, vo2: 5 },
-    coggan: { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, vo2: 4 },
-    coros: { recovery: 0, easy: 1, steady: 1, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, vo2: 4 },
-    garmin: { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, vo2: 4 },
-    karvonen: { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, vo2: 4 }
+    'friel-run': { recovery: 0, easy: [0, 1], steady: 2, mp: 2, subt_long: 3, subt_med: 3, subt_short: 3, lt2: 4, cv: 4, ivl: 5, vo2: 5 },
+    'friel-bike': { recovery: 0, easy: [0, 1], steady: 2, mp: 2, subt_long: 3, subt_med: 3, subt_short: 3, lt2: 4, cv: 4, ivl: 5, vo2: 5 },
+    '8020': { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 4, cv: 3, ivl: 5, vo2: 5 },
+    coggan: { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, ivl: 4, vo2: 4 },
+    coros: { recovery: 0, easy: 1, steady: 1, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, ivl: 4, vo2: 4 },
+    garmin: { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, ivl: 4, vo2: 4 },
+    karvonen: { recovery: 0, easy: 1, steady: 2, mp: 2, subt_long: 2, subt_med: 3, subt_short: 3, lt2: 3, cv: 3, ivl: 4, vo2: 4 }
   };
   /* Open-ended published zones (e.g. "< 85% LTHR") need a sensible floor or
    * ceiling before they can be used as a training target. */
   const OPEN_FLOOR = { recovery: 0.60, easy: 0.70, steady: 0.78, mp: 0.84 };
   /* A model that reports a single value for a zone is widened into a workable
    * band of ± this fraction of speed. */
-  const POINT_BAND = { mp: 0.010, lt2: 0.012, cv: 0.015, vo2: 0.018, steady: 0.020, rep: 0.015 };
+  const POINT_BAND = { mp: 0.010, lt2: 0.012, cv: 0.015, ivl: 0.012, vo2: 0.018, steady: 0.020, rep: 0.015 };
 
   /* Models whose own numbers carry most weight for each zone, used by the
    * "suggested" set. Chosen for what each calculator was actually built for. */
@@ -139,6 +144,7 @@
     mp: ['vdot', 'mcmillan', 'cameron'],
     lt2: ['vdot', 'mcmillan', 'tinman'],
     cv: ['mcmillan', 'tinman'],
+    ivl: ['vdot', 'tinman', 'cameron'],
     vo2: ['vdot', 'mcmillan', 'tinman'],
     rep: ['vdot', 'tinman'],
     strides: ['vdot', 'hansons']
@@ -153,7 +159,8 @@
     subt_short: 'Sub-T tiers are set as a fraction of the suggested threshold speed, following the 2.0–3.5 mmol lactate ladder of the Norwegian model.',
     lt2: 'VDOT T pace, McMillan vLT and the Tinman MLSS band — the three models with a purpose-built threshold calculation.',
     cv: 'McMillan CV and Tinman CV, the two models that define critical velocity natively.',
-    vo2: 'VDOT I pace, McMillan vVO₂max and the Tinman VO₂max band.',
+    ivl: 'The pace each model says you could race for 12–15 minutes, which is how Daniels describes interval pace. VDOT, Tinman and Cameron.',
+    vo2: 'vVO₂max from VDOT, McMillan and Tinman. Used only for short reps; 3–5 minute reps use the interval zone.',
     rep: 'VDOT R pace and the Tinman mixed zone.',
     strides: 'Faster than repetition pace; run by feel, 95% effort with relaxed form.'
   };
@@ -206,6 +213,25 @@
 
     ['subt_long', 'subt_med', 'subt_short'].forEach((k) => take(k, fromSpeedFraction(lt, k), false));
 
+    /* Interval pace for reps of 3–5 minutes. vVO₂max can only be raced for
+     * eight or nine minutes, so using it for these reps asks for more than a
+     * race. Read the pace off this model's own race predictions at 12–15
+     * minutes instead; VDOT publishes the zone, so its own value is used
+     * unless its slow-runner correction pushes that past vVO₂max. */
+    const v = avg(out.vo2), c = avg(out.cv);
+    const inside = (x) => x > v * 1.004 && x < c * 0.992;
+    let ivl = null, own = false;
+    if (res.id === 'vdot' && p.interval) {
+      const i = avg(Array.isArray(p.interval) ? p.interval : [p.interval, p.interval]);
+      if (inside(i)) { ivl = [i, i]; own = true; }
+    }
+    if (!ivl && res.predict) {
+      const at = [720, 900].map((sec) => sec / distanceForTime(res.predict, sec) * 1000);
+      if (at.every((x) => isFinite(x)) && inside(avg(at))) ivl = at;
+    }
+    if (!ivl) { const mid = v + (c - v) * 0.3; ivl = [mid, mid]; }
+    take('ivl', ivl, own);
+
     return { zones: out, native };
   }
 
@@ -251,7 +277,7 @@
     const inWindow = r1 && r2 && r1.time <= 1800 && r2.time <= 1800 && r1.time >= 120 && r2.time >= 120;
     const csUsable = inWindow && m.dprime > 0 && m.cv < lt;
     return {
-      csUsable,
+      csUsable, predict: two.predict,
       metrics: {
         lt: lt, ltEst: true,
         cv: csUsable ? m.cv : cv30, cvEst: !csUsable,
@@ -279,6 +305,7 @@
     const lt = paceAt(3600), vvo2 = paceAt(600), cv30 = paceAt(1800);
     if (!lt || !vvo2 || !cv30) return null;
     return {
+      predict: mk.predict,
       metrics: {
         lt: lt, ltEst: true,
         cv: cv30, cvEst: true,
@@ -387,7 +414,7 @@
       if (!use.length) return null;
       return [avg(use.map((m) => m.zones[k][0])), avg(use.map((m) => m.zones[k][1]))];
     };
-    ['recovery', 'easy', 'steady', 'mp', 'lt2', 'cv', 'vo2', 'rep', 'strides'].forEach((k) => {
+    ['recovery', 'easy', 'steady', 'mp', 'lt2', 'cv', 'ivl', 'vo2', 'rep', 'strides'].forEach((k) => {
       const v = pickFrom(SUGGEST_WEIGHTS[k] || [], k);
       if (v) suggested[k] = v;
     });
@@ -828,6 +855,10 @@
         const m = state.manualPace[k];
         if (m && m.fast && m.slow) activePace[k] = [Math.min(m.fast, m.slow), Math.max(m.fast, m.slow)];
       });
+      /* Sets saved before the interval zone existed have no value for it. */
+      if (!activePace.ivl && activePace.cv && activePace.vo2) {
+        activePace.ivl = [0, 1].map((i) => activePace.vo2[i] + (activePace.cv[i] - activePace.vo2[i]) * 0.3);
+      }
       paceLabel = 'Manual';
     } else if (raceOk) {
       if (paceSource === 'average') { activePace = paceSets.average; paceLabel = 'Average of all models'; }
@@ -901,6 +932,24 @@
       if (nsm.paces && NSM.PACES[meta.key]) {
         zones[meta.key].suggestNote = 'Published Norwegian Singles pace: ' + NSM.LABEL[meta.key] + '. Start at the slower end.';
         zones[meta.key].role = zones[meta.key].role.replace('still strictly under LT2', 'close to LT2 pace, so keep the reps short and the heart-rate cap firm');
+      }
+    });
+
+    /* Race paces, for sessions prescribed at the pace of a stated distance.
+     * Kept off the enumerable zone list: these are not training zones. With
+     * manual paces there is no prediction, so the nearest zones stand in. */
+    const raceFn = nsmPredict(raceOk ? computed : null, paceSource);
+    const stand = { 800: ['rep', 0.92], 1500: ['rep', 1], 3000: ['vo2', 1.01], 5000: ['ivl', 1.02], 10000: ['cv', 1.01], 21097.5: ['lt2', 1.015], 42195: ['mp', 1] };
+    Object.defineProperty(zones, 'racePace', {
+      enumerable: false,
+      value: (metres) => {
+        let mid = raceFn ? raceFn(metres) / metres * 1000 * wx.factor : null;
+        if (!mid || !isFinite(mid)) {
+          const f = stand[metres];
+          const z = f && zones[f[0]] && zones[f[0]].pace;
+          mid = z ? (z[0] + z[1]) / 2 * f[1] : null;
+        }
+        return mid ? [mid * 0.99, mid * 1.01] : null;
       }
     });
 

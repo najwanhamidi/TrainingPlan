@@ -21,6 +21,12 @@
    * than the easy band they are nominally in, so the segment wins there. */
   function bandFor(seg, zones) {
     const z = zones && zones.zones && zones.zones[seg.zone];
+    if (seg.band) {
+      /* Zone bands are exported before any heat adjustment, so take it back
+       * out here too or the two kinds of step would disagree. */
+      const wx = (zones && zones.weather && zones.weather.factor) || 1;
+      return [seg.band[0] / wx, seg.band[1] / wx];
+    }
     if (seg.phase === 'REC' || !z || !z.paceRaw) {
       return seg.paceSec ? [seg.paceSec, seg.paceSec] : null;
     }

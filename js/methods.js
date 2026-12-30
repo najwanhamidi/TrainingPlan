@@ -99,7 +99,7 @@
         speed_leaning: [
           [[S, D, 'vo2_short'], easyLong, 'Short VO₂max intervals replace the third sub-T session.'],
           [[S, D, 'cv'], easyLong, 'Critical velocity replaces the third sub-T session.'],
-          [[S, D, 'vo2_long'], easyLong, 'Longer VO₂max intervals replace the third sub-T session.'],
+          [[S, D, 'vo2_5x4'], easyLong, 'Four-minute VO₂max intervals replace the third sub-T session.'],
           [[D, 'cv'], 'long_mp', 'CV and a marathon-pace long run each replace a sub-T session.']
         ]
       };
@@ -153,10 +153,10 @@
     tag: 'Advanced',
     family: 'Sub-threshold',
     tid: 'threshold',
-    qualityDays: '2 double days + 1 session',
-    summary: 'Two double-threshold days a week: an easier morning session at the lower lactate target and a slightly faster evening session at the upper target, plus one short-power day and a long run.',
+    qualityDays: '1–2 double days + 1 hill session',
+    summary: 'Two double-threshold days a week: an easier morning session at the lower lactate target and a slightly faster evening session at the upper target, plus one hard hill session and an easy long run.',
     bestFor: 'Runners already handling 80+ km a week on singles who want to raise weekly threshold volume further.',
-    research: 'The Ingebrigtsen / Bakken model. Typical elite day: 5 × 6 min at ≈ 2.5 mmol/L in the morning, 10 × 1 km at ≈ 3.5 mmol/L in the evening, both deliberately below LT2.',
+    research: 'The Ingebrigtsen / Bakken model. A typical elite week has 5 × 6 min at about 2.5 mmol/L in the morning and 10 × 1 km or 25 × 400 m at about 3.5 mmol/L in the evening on Tuesday and Thursday, then around 20 × 200 m of hills on Saturday.',
     why: 'Splitting the day lets you accumulate more sub-threshold minutes than one long session allows, because neither half ever becomes exhausting. The discipline is in the morning: run it too hard and the evening — and the point — is gone.',
     caution: 'Only worth attempting if you can genuinely run twice in a day and sleep properly. Start with one double day a week and keep both halves at the lower target for the first month.',
     variants: [
@@ -167,11 +167,11 @@
     patternFor(i, o) {
       const v = (o && o.variant) || 'two_doubles';
       const dbl = { am: 'subt_double_am', pm: 'subt_double_pm' };
-      const q = v === 'one_double' ? [dbl, 'subt_med', 'hill_short'] : [dbl, dbl, 'hill_short'];
+      const q = v === 'one_double' ? [dbl, 'subt_med', 'hill_20x200'] : [dbl, dbl, 'hill_20x200'];
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: q, long: i === 0 ? 'long_easy' : 'long_subt', easy: 'easy',
-        note: i === 0 ? 'Doubles plus short hill sprints for power; long run easy.' : 'Same doubles; sub-T blocks moved into the long run.'
+        q: q, long: 'long_easy', easy: 'easy',
+        note: 'The threshold days stay controlled. The hill session is the only one allowed to hurt, and the long run is easy.'
       };
     }
   });
@@ -225,7 +225,7 @@
     qualityDays: '3 per week, counting a hard long run',
     summary: 'A sub-threshold week in which one or two sessions are run uphill or on an inclined treadmill, reaching the same lactate target at a lower speed and a much lower impact load.',
     bestFor: 'High threshold volume with sore or injury-prone legs, and for training in heat where flat pace targets become unrealistic.',
-    research: 'Leif Inge Tjelta\'s work on elite Norwegian distance training, where inclined treadmill threshold running is a staple; supported by controlled trials showing uphill interval training improves running economy and VO₂max.',
+    research: 'Leif Inge Tjelta\'s work on elite Norwegian distance training, where inclined treadmill threshold running is a staple; supported by a small trial in which six weeks of uphill intervals improved running economy and 5 km time (Barnes et al., 2013).',
     why: 'Going uphill raises muscular and cardiac load while cutting ground-impact force. For a runner doing three threshold sessions a week, moving one of them onto a hill is the cheapest injury insurance available.',
     cycleWeeks: 2,
     patternFor(i) {
@@ -251,17 +251,17 @@
     family: 'Threshold',
     tid: 'threshold',
     qualityDays: '2 per week',
-    summary: 'Two threshold sessions a week built from Daniels\' cruise intervals and continuous tempo runs at T pace, with strides inside the easy days and a long run at E pace.',
+    summary: 'Two threshold sessions a week at Daniels’ T pace: one of cruise intervals and one continuous tempo or long cruise session, with strides on easy days and a long run at easy pace.',
     bestFor: 'Runners who like a pace-anchored plan and want threshold volume without the Norwegian rep-counting.',
-    research: 'Jack Daniels, Daniels\' Running Formula. T pace ≈ 88% of VDOT, the pace you could race for about an hour; cruise intervals break it into 5–15 min blocks with short jogs.',
+    research: 'Jack Daniels, Daniels’ Running Formula. T pace is about 88% of VO₂max, the pace you could race for about an hour. Cruise intervals break it into short blocks with roughly one minute of rest per five of running. Daniels caps threshold work at about 10% of weekly mileage per session.',
     why: 'Daniels arrived at the same conclusion as the Norwegians from a different direction: threshold work gives the best return per unit of fatigue, and breaking it up lets you do more of it at the right pace.',
     cycleWeeks: 2,
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: i === 0 ? ['subt_med', 'lt2_cont'] : ['lt2_cont', 'subt_long'],
-        long: i === 0 ? 'long_easy' : 'long_prog', easy: 'easy_strides',
-        note: i === 0 ? 'Cruise intervals midweek, continuous tempo later in the week.' : 'Continuous tempo first, long cruise reps second.'
+        q: i === 0 ? ['cruise_mile', 'lt2_tempo_20'] : ['cruise_5x6', 'cruise_3x10'],
+        long: 'long_easy', easy: 'easy_strides',
+        note: i === 0 ? 'Cruise miles first, then a 20-minute tempo. Same pace in both.' : 'Shorter cruise reps first, longer blocks second. The long run stays at easy pace.'
       };
     }
   });
@@ -281,8 +281,9 @@
     qualityDays: '2 per week',
     summary: 'A genuinely bimodal week: around 80% of sessions strictly below LT1, and two hard aerobic sessions built on the 4 × 8 min interval, with almost nothing in the middle.',
     bestFor: 'Raising VO₂peak and stroke volume while keeping easy days properly easy.',
-    research: 'Seiler et al. (Scand J Med Sci Sports, 2013) compared 4 × 4, 4 × 8 and 4 × 16 min at matched effort: 4 × 8 min produced the largest gains in VO₂peak and submaximal markers.',
+    research: 'Seiler et al. (Scand J Med Sci Sports, 2013) compared 4 × 4, 4 × 8 and 4 × 16 min in recreational cyclists. The 4 × 8 group worked at about 90% of peak heart rate and had the best overall gains. The 4 × 4 group worked harder, at about 94%, and gained less.',
     why: 'The polarized argument is that the middle zone costs nearly as much as hard work but delivers less of a signal. Note that the 2025 individual-participant network meta-analysis found no overall difference between polarized and pyramidal distributions — this is a defensible model, not a proven superior one.',
+    caution: 'The 4 × 8 is run at about 10 km pace, not at VO₂max pace. Its evidence comes from cycling, so treat the running pace as a starting point and let heart rate decide.',
     variants: [
       { id: 'classic', name: '4 × 8 min + micro-intervals', note: 'One long-interval session, one micro-interval session.' },
       { id: 'double_long', name: 'Two long-interval sessions', note: 'Both hard days are 4 × 8 or 5 × 4.' }
@@ -292,9 +293,8 @@
       const v = (o && o.variant) || 'classic';
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: v === 'double_long' ? ['vo2_long', 'vo2_long'] : ['vo2_long', 'vo2_short'],
-        prefer: { vo2_long: 'vo2_4x8' },
-        long: 'long_easy', easy: 'easy',
+        q: v === 'double_long' ? ['vo2_4x8', 'vo2_5x4'] : ['vo2_4x8', 'vo2_short'],
+        long: 'long_easy', easy: 'easy', guardLong: true,
         note: 'Easy days must be genuinely easy — below LT1, no exceptions. That is what makes two hard days a week survivable.'
       };
     }
@@ -308,20 +308,20 @@
     short: 'Rønnestad 30/15',
     tag: 'High ROI',
     family: 'Polarized',
-    tid: 'polarized',
+    tid: 'pyramidal',
     qualityDays: '2 per week',
     summary: 'Short-interval VO₂max work — 30 s on, 15 s off, in sets — paired with one long sub-threshold session, on an otherwise strictly easy week.',
     bestFor: 'Runners plateaued on threshold work who need the VO₂max ceiling lifted quickly.',
-    research: 'Rønnestad and colleagues repeatedly found short intervals accumulate more time near VO₂max, with lower blood lactate and lower perceived effort, than longer intervals of matched duration.',
-    why: 'The 15-second recoveries are too short for oxygen uptake to fall far, so you keep returning to near-maximal VO₂ without the pace ever becoming unmanageable. It feels much easier than 4 × 4 and does more.',
+    research: 'Rønnestad and colleagues found that elite cyclists spent more time above 90% of VO₂max with 30-second reps than with 5-minute reps, at a higher power and similar effort and lactate. In trained runners the picture is less clear: one 2024 study found 24 × 30 s gave less time near VO₂max than 4 × 3 min, though more time at a high heart rate.',
+    why: 'The 15-second recoveries are too short for oxygen uptake to fall far, so you keep returning to near-maximal VO₂ at a speed you could not hold in long reps. It is hard work, not an easier route to the same place.',
     cycleWeeks: 2,
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
         q: ['vo2_short', 'subt_long'],
         prefer: { vo2_short: i === 0 ? 'vo2_3015' : 'vo2_4015' },
-        long: i === 0 ? 'long_easy' : 'long_prog', easy: 'easy_strides',
-        note: 'Run the "on" portions by effort. The first set should feel comfortable; if it does not, the whole session will unravel by set three.'
+        long: 'long_easy', easy: 'easy_strides',
+        note: 'Run the "on" portions by effort. The first set should feel controlled; if it does not, the session will unravel by set three.'
       };
     }
   });
@@ -334,12 +334,12 @@
     short: 'Billat 30/30',
     tag: 'VO₂max',
     family: 'Polarized',
-    tid: 'polarized',
+    tid: 'pyramidal',
     qualityDays: '2 per week',
     summary: 'Véronique Billat\'s protocol: 30 s at the velocity that elicits VO₂max alternating with 30 s at half that speed, plus one continuous threshold run.',
     bestFor: '5 km and 10 km sharpness, and for calibrating what your true vVO₂max speed feels like.',
-    research: 'Billat\'s intermittent work at vVO₂max showed that alternating 30 s on / 30 s off lets runners accumulate far more time at VO₂max than continuous running at the same velocity.',
-    why: 'vVO₂max — roughly your 10-minute race speed — is a trainable variable in its own right, and 30/30 is the cheapest way to spend time there.',
+    research: 'Billat’s intermittent work alternated 30 s at vVO₂max with 30 s at half that speed, which let runners accumulate far more time at VO₂max than running continuously at the same speed.',
+    why: 'vVO₂max — the speed most runners can hold for somewhere between five and ten minutes — is a trainable variable in its own right, and 30/30 is the cheapest way to spend time there.',
     cycleWeeks: 2,
     patternFor(i) {
       return {
@@ -347,7 +347,7 @@
         q: ['vo2_short', 'lt2_cont'],
         prefer: { vo2_short: 'vo2_3030' },
         long: i === 0 ? 'long_prog' : 'long_easy', easy: 'easy_strides',
-        note: 'The 30 s "on" is run at your vVO₂max pace — not faster. The app sets that from your selected pace model.'
+        note: 'The fast part is at your vVO₂max pace, not faster. The slow part is half that speed, which is barely a jog.'
       };
     }
   });
@@ -361,8 +361,8 @@
     tag: '5K–HM',
     family: 'Hybrid',
     tid: 'pyramidal',
-    qualityDays: '2–3 per week',
-    summary: 'Strictly easy filler days with one VO₂max session, one extended sub-threshold session and, on alternate weeks, a critical-velocity day.',
+    qualityDays: '2 per week',
+    summary: 'Two hard sessions a week on strictly easy filler days: one extended sub-threshold session every week, and one VO₂max session that alternates with a critical-velocity day.',
     bestFor: 'Runners who want the Norwegian threshold engine and a real top end at the same time.',
     research: 'Combines Rønnestad\'s micro-intervals with the sub-threshold model, in a pyramidal distribution of the kind the 2025 Rosenblat network meta-analysis found statistically indistinguishable from polarized training.',
     why: 'Threshold work builds the engine; VO₂max work builds the roof. Two sessions a week, one of each, covers both without needing three hard days.',
@@ -370,9 +370,9 @@
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: i === 0 ? ['vo2_short', 'subt_long'] : ['vo2_short', 'subt_long', 'cv'],
+        q: i === 0 ? ['vo2_short', 'subt_long'] : ['cv', 'subt_long'],
         long: i === 0 ? 'long_easy' : 'long_prog', easy: 'easy_strides',
-        note: i === 0 ? 'Two quality days only. Use the extra easy day.' : 'Three quality days; keep the CV session controlled, not a race.'
+        note: i === 0 ? 'VO₂max plus sub-threshold, and an easy long run.' : 'CV replaces the VO₂max session, which leaves room for a progressive long run.'
       };
     }
   });
@@ -385,21 +385,21 @@
     short: 'HIIT rotation',
     tag: 'Variety',
     family: 'Polarized',
-    tid: 'polarized',
+    tid: 'pyramidal',
     qualityDays: '2 per week',
-    summary: 'Deliberately rotates the interval format every week — long intervals, short intervals, repetition speed, then over/unders — so no single format is ever repeated long enough to stop working.',
+    summary: 'Rotates the high-intensity format every week — long intervals, short intervals, repetition speed, then uphill sprints — with one steady threshold or CV session alongside.',
     bestFor: 'Runners who stale quickly on one session type, and for keeping all high-intensity qualities live year-round.',
-    research: 'Follows the Buchheit & Laursen framing of high-intensity interval training as a set of distinct "weapons", each loading a different combination of aerobic, anaerobic and neuromuscular strain.',
-    why: 'Each interval format stresses a different mix of systems. Rotating them keeps adaptation from flattening and keeps the week interesting enough to actually do.',
+    research: 'Buchheit and Laursen’s 2013 review sorts high-intensity training into formats: long intervals, short intervals, repeated sprints and sprint intervals. The weekly rotation is this app’s own way of covering them, adapted for runners; the review does not prescribe it.',
+    why: 'Each interval format loads a different mix of aerobic, anaerobic and neuromuscular systems. Rotating them covers all of that and keeps the week interesting enough to do.',
     cycleWeeks: 4,
     patternFor(i) {
       const rot = [
-        { q: ['vo2_long', 'subt_med'], note: 'Long intervals: maximum time at VO₂max.' },
-        { q: ['vo2_short', 'subt_long'], note: 'Short intervals: same cardiac stimulus, far lower perceived cost.' },
+        { q: ['vo2_5x4', 'subt_med'], note: 'Long intervals: the most time at VO₂max per rep.' },
+        { q: ['vo2_short', 'subt_long'], note: 'Short intervals: faster running, with recoveries too short to settle.' },
         { q: ['rep_speed', 'subt_med'], note: 'Repetition speed: economy and mechanics, full recoveries.' },
-        { q: ['over_under', 'cv'], note: 'Over/unders and CV: lactate clearance and aerobic power.' }
+        { q: ['hill_15s_steep', 'cv'], note: 'Uphill sprints: the sprint format with much lower injury risk than flat sprinting. CV carries the aerobic side.' }
       ][i];
-      return { label: 'Week ' + (i + 1), q: rot.q, long: i % 2 === 0 ? 'long_easy' : 'long_prog', easy: 'easy_strides', note: rot.note };
+      return { label: 'Week ' + (i + 1), q: rot.q, long: i % 2 === 0 ? 'long_easy' : 'long_prog', easy: 'easy_strides', easyAvoid: ['easy_strides_hill'], note: rot.note };
     }
   });
 
@@ -416,19 +416,19 @@
     family: 'Multi-pace',
     tid: 'pyramidal',
     qualityDays: '2 per week',
-    summary: 'Two quality sessions a week that rotate systematically through interval (I), repetition (R), threshold (T) and marathon-pace (M) work, with everything else at E pace.',
+    summary: 'Two quality sessions a week that rotate through interval (I), repetition (R), threshold (T) and marathon-pace (M) work, with everything else at E pace. In the marathon-pace week, the long run is the second quality session.',
     bestFor: 'Balanced progress across every distance, and a plan that never leaves a system untrained for long.',
-    research: 'Jack Daniels, Daniels\' Running Formula (4th ed.), 2Q structure. Paces come from VDOT, which this app computes with the V.O2 formulas.',
+    research: 'Jack Daniels, Daniels’ Running Formula (4th ed.), 2Q structure. Interval reps stay between about three and five minutes. The four-week rotation is a non-periodised rendering of his phases; paces come from VDOT.',
     why: 'Daniels\' insight was that each pace has a specific adaptation and a specific weekly dose. Two quality days rotating through four paces hits all of them inside a month.',
     cycleWeeks: 4,
     patternFor(i) {
       const rot = [
-        { q: ['vo2_long', 'subt_med'], note: 'I-pace intervals plus cruise intervals.' },
-        { q: ['rep_speed', 'lt2_cont'], note: 'R-pace repetitions plus a continuous tempo.' },
-        { q: ['subt_med', 'mp_tempo'], note: 'Cruise intervals plus marathon-pace work.' },
-        { q: ['vo2_long', 'subt_long'], note: 'Intervals plus long cruise reps.' }
+        { q: ['vo2_5x1k', 'lt2_cruise'], long: 'long_easy', note: 'I-pace intervals plus cruise intervals.' },
+        { q: ['rep_speed', 'lt2_tempo_20'], long: 'long_easy', note: 'R-pace repetitions plus a 20-minute tempo.' },
+        { q: ['lt2_cruise'], long: 'long_mp', note: 'Cruise intervals, then a long run with marathon-pace work as the second quality session.' },
+        { q: ['vo2_5x4', 'cruise_3x10'], long: 'long_easy', note: 'Four-minute intervals plus long cruise reps.' }
       ][i];
-      return { label: 'Week ' + (i + 1), q: rot.q, long: i === 2 ? 'long_mp' : i % 2 === 0 ? 'long_easy' : 'long_prog', easy: 'easy_strides', note: rot.note };
+      return { label: 'Week ' + (i + 1), q: rot.q, long: rot.long, easy: 'easy_strides', note: rot.note };
     }
   });
 
@@ -441,19 +441,18 @@
     tag: 'CV + 200s',
     family: 'Multi-pace',
     tid: 'pyramidal',
-    qualityDays: '2 per week + progressive long run',
-    summary: 'Critical velocity as the main quality intensity, fast 200 m reps for mechanics, a Tinman tempo, and a progressive long run.',
+    qualityDays: '2 per week + long run',
+    summary: 'Critical-velocity reps every week with fast 200s for mechanics, a Tinman tempo at around marathon pace in alternate weeks, and a long run that finishes faster every second week.',
     bestFor: '5 km to half marathon, with a far better fatigue profile than VO₂max-centred training.',
-    research: 'Tom "Tinman" Schwartz\'s CV framework. CV sits around 90% of VO₂max — roughly a 30-minute race effort — chosen explicitly for its stimulus-to-fatigue ratio.',
+    research: 'Tom "Tinman" Schwartz’s CV framework. CV sits around 90% of VO₂max, roughly a 30-minute race effort, and is run as reps of about 1 km rather than one continuous block. His tempo is much slower than most: 75–80% of vVO₂max.',
     why: 'CV is fast enough to drive aerobic power but controlled enough to repeat twice a week. The 200s cost almost nothing and stop the legs from forgetting how to turn over.',
     cycleWeeks: 2,
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: i === 0 ? ['cv', 'lt2_cont'] : ['cv', 'subt_med'],
-        prefer: { cv: i === 0 ? 'cv_cont_tempo_200' : 'cv_6x1k', lt2_cont: 'lt2_cont_40_prog' },
-        long: 'long_prog', easy: 'easy_strides',
-        note: 'Keep the CV reps honest: this intensity only works if you finish feeling you could have done two more.'
+        q: i === 0 ? ['cv_cont_tempo_200', 'mp_tinman_tempo'] : ['cv_6x1k', 'rep_200_tinman'],
+        long: i === 0 ? 'long_easy' : 'long_prog', easy: 'easy_strides',
+        note: i === 0 ? 'CV reps with 200s, then an easy-paced tempo. Finish the CV session feeling you could have done two more.' : 'CV reps, a light 200s day, and a long run that lifts at the end.'
       };
     }
   });
@@ -467,20 +466,19 @@
     tag: 'HM / marathon',
     family: 'Endurance',
     tid: 'pyramidal',
-    qualityDays: '1 LT + 1 medium-long + 1 long',
-    summary: 'A continuous lactate-threshold run, a midweek medium-long run of around 75–100 minutes, and an endurance long run that often finishes at marathon pace.',
+    qualityDays: '1 hard session or MP long run + 1 medium-long',
+    summary: 'A midweek medium-long run of around 75–100 minutes every week, with one harder theme at a time: a lactate-threshold run, a long run with marathon-pace miles, or VO₂max intervals at 5 km pace.',
     bestFor: 'Half marathon and marathon: deep aerobic durability and glycogen economy.',
-    research: 'Pete Pfitzinger & Scott Douglas, Advanced Marathoning and Faster Road Racing. LT pace is defined as roughly 15 km to half-marathon race pace.',
+    research: 'Pete Pfitzinger & Scott Douglas, Advanced Marathoning and Faster Road Racing. LT pace is roughly 15 km to half-marathon race pace, and VO₂max reps are run at 5 km race pace. The book moves through these in blocks; this app rotates them so nothing lapses.',
     why: 'Pfitzinger\'s distinguishing feature is the midweek medium-long run. It is the cheapest way to raise weekly aerobic load without adding another hard session.',
-    cycleWeeks: 2,
+    cycleWeeks: 3,
     patternFor(i) {
-      return {
-        label: i === 0 ? 'Week A' : 'Week B',
-        q: i === 0 ? ['lt2_cont', 'long_easy'] : ['lt2_cont', 'long_easy', 'mp_tempo'],
-        mediumLong: true,
-        long: i === 0 ? 'long_prog' : 'long_mp', easy: 'easy_strides',
-        note: i === 0 ? 'One threshold run plus a midweek medium-long run.' : 'Adds marathon-pace work; the long run carries MP too, so watch total load.'
-      };
+      const rot = [
+        { q: ['long_easy', 'lt2_cont_25'], long: 'long_easy', prefer: 'long_easy_steady_fin', note: 'Threshold week. Medium-long run midweek; the long run lifts gently at the end, as Pfitzinger asks.' },
+        { q: ['long_easy'], long: 'long_mp', prefer: null, note: 'Marathon-pace week. The long run is the hard session, so there is no other.' },
+        { q: ['long_easy', 'vo2_pfitz_5x1k'], long: 'long_easy', prefer: 'long_easy_steady_fin', note: 'VO₂max week: kilometres at 5 km race pace, plus the medium-long run.' }
+      ][i];
+      return { label: 'Week ' + (i + 1), q: rot.q, mediumLong: true, long: rot.long, longPrefer: rot.prefer, easy: 'easy_strides', note: rot.note };
     }
   });
 
@@ -493,19 +491,18 @@
     tag: 'Cumulative fatigue',
     family: 'Endurance',
     tid: 'pyramidal',
-    qualityDays: '2 SOS + steady long run',
-    summary: 'Stress spread evenly across six days using "Something of Substance" sessions: midweek speed or strength intervals, a dedicated marathon-pace tempo, and a steady long run run on legs that are never fully fresh.',
+    qualityDays: '2 SOS + moderate long run',
+    summary: 'Stress spread evenly across six days using "Something of Substance" sessions: a speed or strength session, a marathon-pace tempo, and a moderate long run on legs that are never fully fresh. The long run is kept to about 16 miles.',
     bestFor: 'Marathoners who would rather train consistently than survive three-hour Sunday epics.',
-    research: 'Keith and Kevin Hanson with Luke Humphrey; the cumulative-fatigue model behind the Hansons Marathon Method.',
+    research: 'Keith and Kevin Hanson with Luke Humphrey, Hansons Marathon Method. Speed work is 400–1200 m reps at 5–10 km pace, about three miles in total. Strength work is reps of a mile or more at ten seconds per mile faster than marathon pace, about six miles in total. The tempo is at goal marathon pace. The book runs a speed block, then a strength block; this app alternates them.',
     why: 'The point of the method is that the long run is not meant to be run fresh. Simulating the last 16 miles of a marathon is more useful than simulating the first 20.',
     cycleWeeks: 2,
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: i === 0 ? ['vo2_long', 'mp_tempo'] : ['subt_short', 'mp_tempo'],
-        long: 'long_easy',
-        longStyle: 'steady', easy: 'easy',
-        note: i === 0 ? 'Speed SOS plus the marathon-pace tempo.' : 'Strength SOS (slightly faster than MP) plus the tempo.'
+        q: i === 0 ? ['han_12x400', 'mp_cont_40'] : ['han_strength_mile', 'mp_cont_40'],
+        long: 'long_easy', longPrefer: 'long_easy', easy: 'easy',
+        note: i === 0 ? 'Speed session plus the marathon-pace tempo.' : 'Strength session, slightly faster than marathon pace, plus the tempo.'
       };
     }
   });
@@ -520,19 +517,19 @@
     family: 'Multi-pace',
     tid: 'pyramidal',
     qualityDays: '2 per week',
-    summary: 'Rotates Greg McMillan\'s four training categories — endurance, stamina, speed and sprint — so each is touched inside every two-week cycle.',
+    summary: 'Covers Greg McMillan’s four training zones — endurance, stamina, speed and sprint — inside every two-week cycle, with one stamina session each week.',
     bestFor: 'Runners who race several distances a year and do not want to specialise.',
-    research: 'Greg McMillan\'s endurance / stamina / speed / sprint framework; this app derives the paces from the McMillan calculator itself.',
+    research: 'Greg McMillan’s endurance / stamina / speed / sprint zones. He uses one or two stamina sessions a week and builds them from steady-state runs, tempo runs, tempo intervals of 8–15 minutes and cruise intervals of 3–8 minutes. The fortnightly rotation is this app’s own arrangement.',
     why: 'McMillan\'s categories map cleanly onto distinct adaptations. Rotating them means you are never more than a fortnight from having trained any of them.',
-    cycleWeeks: 4,
+    cycleWeeks: 2,
     patternFor(i) {
-      const rot = [
-        { q: ['subt_med', 'cv'], note: 'Stamina week: cruise intervals plus a CV session.' },
-        { q: ['vo2_long', 'subt_long'], note: 'Speed week: VO₂max intervals plus long cruise reps.' },
-        { q: ['over_under', 'subt_med'], note: 'Stamina week: steady-state and tempo-interval work.' },
-        { q: ['rep_speed', 'subt_short'], note: 'Sprint week: short fast reps plus a sub-T session.' }
-      ][i];
-      return { label: 'Week ' + (i + 1), q: rot.q, long: i % 2 === 0 ? 'long_prog' : 'long_easy', easy: 'easy_strides', note: rot.note };
+      return {
+        label: i === 0 ? 'Week A — stamina + speed' : 'Week B — stamina + sprint',
+        q: i === 0 ? ['vo2_long', 'cruise_3x10'] : ['lt2_cruise', 'rep_speed'],
+        prefer: { vo2_long: 'vo2_5x1k' },
+        long: i === 0 ? 'long_easy' : 'long_prog', longPrefer: i === 0 ? null : 'long_prog_fast_fin', easy: 'easy_strides',
+        note: i === 0 ? 'Speed intervals and tempo intervals, with an easy long run.' : 'Cruise intervals and short fast reps, with a fast-finish long run.'
+      };
     }
   });
 
@@ -557,7 +554,7 @@
         { q: ['subt_short', 'lt2_cont'], note: 'Threshold only — the base of the pyramid widens.' },
         { q: ['subt_med', 'cv', 'subt_long'], note: 'Threshold plus one CV day at the apex.' }
       ][i];
-      return { label: 'Week ' + (i + 1), q: rot.q, long: i === 1 ? 'long_prog' : 'long_easy', easy: 'easy_strides', note: rot.note };
+      return { label: 'Week ' + (i + 1), q: rot.q, long: i === 1 ? 'long_prog' : 'long_easy', guardLong: true, easy: 'easy_strides', note: rot.note };
     }
   });
 
@@ -576,7 +573,7 @@
     qualityDays: '2 per week + specific long run',
     summary: 'Everything is prescribed as a percentage of goal race pace: alternations around race pace, "special" work at 90% and 105–110% of it, and a long run carrying substantial race-pace volume.',
     bestFor: 'Marathon and half marathon, for runners who want the work to look like the race.',
-    research: 'Renato Canova\'s four categories — regeneration, fundamental, special and specific — with specific work at 95–105% of race pace and alternations as the signature session.',
+    research: 'Renato Canova’s four categories — regeneration, fundamental, special and specific — with specific work at 95–105% of race pace and alternations as the signature session. In alternations the slower kilometre is still brisk, and the two together average about race pace.',
     why: 'Canova\'s argument is that adaptation is specific, so the most important training is the training conducted at the speed of the race you want to run. Everything else exists to support it.',
     variants: [
       { id: 'alternations', name: 'Alternations focus', note: 'Kilometre on / kilometre off around race pace.' },
@@ -607,7 +604,7 @@
     qualityDays: '2 per week',
     summary: 'Over/under alternations as the main weekly session, paired with a critical-velocity day and alternating easy and durability long runs.',
     bestFor: 'Breaking monotony while training lactate clearance directly at near-race speeds.',
-    research: 'Steve Magness on multi-pace concurrent training, and Canova\'s alternation work; the mechanism is MCT1/MCT4 lactate transport rather than any "flushing" of lactate.',
+    research: 'Steve Magness uses alternations to teach the body to use lactate at race pace, and Canova built his marathon work on them. The usual explanation is better lactate transport between muscle fibres. This weekly layout is the app’s own, not a published Magness plan.',
     why: 'Running above threshold then clearing it while still moving fast is a different skill from holding a steady threshold pace, and it is the skill a hard half marathon actually demands.',
     cycleWeeks: 2,
     patternFor(i) {
@@ -633,8 +630,8 @@
     qualityDays: '2–3 per week',
     summary: 'Hill sprints and strides in every week as non-negotiables, with the quality sessions rotating between hills, fartlek, tempo and specific endurance depending on the week.',
     bestFor: 'Runners who want structure without rigidity, and anyone whose week changes week to week.',
-    research: 'Brad Hudson & Matt Fitzgerald, Run Faster. Built on frequent low-dose exposure to many stimuli rather than concentrated blocks.',
-    why: 'Hudson\'s model keeps every quality alive with small doses, so you are never more than a week from any kind of fitness — which is exactly what a non-periodized runner wants.',
+    research: 'Brad Hudson & Matt Fitzgerald, Run Faster. The book pairs steep maximal hill sprints after easy runs, once or twice a week, with varied sessions adjusted to how you are responding. The three-week rotation here is this app’s own arrangement.',
+    why: 'Hudson\'s model keeps every quality alive with small doses, so you are never far from any kind of fitness — which is exactly what a non-periodized runner wants.',
     cycleWeeks: 3,
     patternFor(i) {
       const rot = [
@@ -642,7 +639,7 @@
         { q: ['fartlek', 'cv'], note: 'Fartlek plus a CV day.' },
         { q: ['vo2_short', 'mp_tempo'], note: 'Short intervals plus specific endurance at race pace.' }
       ][i];
-      return { label: 'Week ' + (i + 1), q: rot.q, long: i === 2 ? 'long_prog' : 'long_easy', easy: 'easy_strides', hillSprints: true, note: rot.note + ' Hill sprints go on an easy day every week.' };
+      return { label: 'Week ' + (i + 1), q: rot.q, long: i === 2 ? 'long_prog' : 'long_easy', easy: 'easy_strides', hillSprints: true, note: rot.note + ' Hill sprints follow one easy run each week.' };
     }
   });
 
@@ -658,20 +655,19 @@
     tag: 'Aerobic base',
     family: 'Aerobic',
     tid: 'pyramidal',
-    qualityDays: '1 fartlek + 1 hill circuit',
-    summary: 'High aerobic volume with strong steady runs, one relaxed fartlek a week, a hill circuit for elastic strength, and a long aerobic run — Lydiard\'s base and hill phases rolled into a repeating week rather than a sequence.',
+    qualityDays: '1 fartlek or hill circuit + 1 strong aerobic run',
+    summary: 'High aerobic volume with a strong, continuous aerobic run every week, a relaxed fartlek and a hill circuit in alternate weeks, and a long aerobic run — Lydiard’s base and hill phases rolled into a repeating fortnight rather than a sequence.',
     bestFor: 'Building the largest aerobic engine you can, and for runners who do not want to race sharp all year.',
-    research: 'Arthur Lydiard\'s system: aerobic conditioning, hill resistance, anaerobic development and coordination. This is a non-periodized rendering that holds the first two phases permanently.',
+    research: 'Arthur Lydiard’s system: aerobic conditioning, hill resistance, anaerobic development and coordination. His conditioning weeks were mostly quarter-effort running, with two half-effort runs, one three-quarter-effort run and one fartlek. This is a non-periodised rendering of the first two phases.',
     why: 'Lydiard\'s own view was that aerobic development is effectively unlimited and that the sharpening phases are short. For a runner who never peaks, living in base-plus-hills is the logical place to be.',
     caution: 'Deliberately leaves out the anaerobic and coordination phases. Expect to be strong and durable but a little blunt over 5 km until you add a few weeks of faster work before a target race.',
     cycleWeeks: 2,
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: i === 0 ? ['fartlek', 'hill_long'] : ['fartlek', 'hill_long', 'subt_long'],
-        prefer: { fartlek: 'fart_lydiard', hill_long: 'hill_circuit' },
-        long: i === 0 ? 'long_hilly' : 'long_easy', easy: 'easy_strides',
-        note: i === 0 ? 'Fartlek by feel and the hill circuit. Nothing on the track.' : 'Adds one steady sub-T session — Lydiard\'s "strong" aerobic run.'
+        q: i === 0 ? ['fart_lydiard', 'aero_steady'] : ['hill_circuit', 'aero_steady'],
+        long: 'long_easy', longPrefer: i === 0 ? 'long_hilly' : 'long_easy', easy: 'easy_strides',
+        note: i === 0 ? 'Fartlek by feel and one strong aerobic run. Nothing on the track.' : 'The hill circuit replaces the fartlek. The strong run stays.'
       };
     }
   });
@@ -685,18 +681,17 @@
     tag: 'Souplesse',
     family: 'Aerobic intervals',
     tid: 'mixed',
-    qualityDays: '4–5 aerobic interval days',
-    summary: 'Replaces slow steady running with frequent relaxed intervals — 200 m, 400 m, 600 m and 1000 m — separated by generous walk or jog recoveries, plus a light fartlek long run.',
+    qualityDays: '4 easy-interval days + long fartlek',
+    summary: 'Replaces most slow steady running with relaxed intervals — 200 m, 400 m and 1000 m, separated by generous jog and walk recoveries — on four days a week, plus a light fartlek long run and one plain easy run.',
     bestFor: 'Runners who find steady easy running leaves them shuffling, and who want mechanics that stay sharp at every pace.',
-    research: 'Herman Verheul and Klaas Lok, The Easy Interval Method ("Souplessemethode").',
+    research: 'Herman Verheul and Klaas Lok, The Easy Interval Method ("Souplessemethode"). Typical days are 15 × 200 m, 10 × 400 m or 6 × 1000 m, with a long continuous fartlek at the weekend and regular racing. Verheul’s runners did intervals almost daily; one easy run is kept here.',
     why: 'The claim is that running quickly but briefly, with real recovery, develops aerobic fitness while preserving stride quality — whereas long slow running trains you to run with a long slow stride.',
     cycleWeeks: 2,
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: i === 0 ? ['eim_short', 'eim_long', 'eim_short'] : ['eim_long', 'eim_short', 'eim_long'],
-        long: 'long_easy',
-        longStyle: 'fartlek', easy: 'easy',
+        q: i === 0 ? ['eim_1000s', 'eim_200s', 'eim_400s', 'eim_1000s'] : ['eim_400s', 'eim_1000s', 'eim_200s', 'eim_400s'],
+        long: 'long_fartlek', easy: 'easy',
         note: 'Nothing here should feel hard. If a session feels like a workout, the reps were too fast or the recoveries too short.'
       };
     }
@@ -711,10 +706,10 @@
     tag: 'No track needed',
     family: 'Mixed',
     tid: 'mixed',
-    qualityDays: '2 per week',
-    summary: 'Two fartlek sessions a week, rotating through the Mona ladder, the Jono 3-on/2-float, a pyramid fartlek and unstructured speed play, with a sub-threshold session as the constant.',
+    qualityDays: '1 fartlek + 1 sub-T',
+    summary: 'One fartlek session a week, rotating through the Mona ladder, the Jono 3-on/2-float, a pyramid fartlek and hilly speed play, with a sub-threshold session as the constant.',
     bestFor: 'Runners with no track, no measured loop, or no appetite for counting reps.',
-    research: 'Gösta Holmér\'s original fartlek, Chris Wardlaw\'s Mona fartlek for Steve Moneghetti (2 × 90 s, 4 × 60 s, 4 × 30 s, 4 × 15 s with equal fast floats), and the Jono fartlek.',
+    research: 'Gösta Holmér’s original fartlek; Chris Wardlaw’s Mona fartlek for Steve Moneghetti (2 × 90 s, 4 × 60 s, 4 × 30 s, 4 × 15 s with equal fast floats); and the Jono fartlek, 8 × 3 min with 2-minute floats, named after the New Zealand mountain runner Jonathan Wyatt.',
     why: 'Fartlek covers threshold through 1500 m speed inside one session, and the float recoveries make it an over/under session whether you intended that or not.',
     cycleWeeks: 4,
     patternFor(i) {
@@ -738,17 +733,17 @@
     tag: 'Aerobic cap',
     family: 'Aerobic',
     tid: 'lowhr',
-    qualityDays: 'None — strides only',
-    summary: 'Every run capped below an aerobic heart-rate ceiling, with short strides the only fast running. Progress is measured by the pace you can hold at that heart rate, not by workouts.',
+    qualityDays: 'None',
+    summary: 'Every run capped below an aerobic heart-rate ceiling, with no speed work at all. Progress is measured by the pace you can hold at that heart rate, not by workouts.',
     bestFor: 'Returning from illness or overtraining, running through severe heat, or a deliberate low-stress period.',
-    research: 'Philip Maffetone\'s maximum aerobic function method. The classic ceiling is 180 minus age, adjusted for training history; this app uses your easy-zone cap, which is anchored to LTHR instead.',
-    why: 'No intensity means no interference and almost no injury risk. The cost is that the top end fades: this is a holding pattern or a rebuild, not a way to race well.',
-    caution: 'Do not stay here for months if you want to race. Expect 5 km fitness to drift down after about six weeks with no faster work.',
+    research: 'Philip Maffetone’s maximum aerobic function method. The classic ceiling is 180 minus age, adjusted for training history; it is a coaching rule, not a measured threshold. This app uses your easy-zone cap, anchored to LTHR. Maffetone’s base period usually lasts three to six months before any faster work.',
+    why: 'With no hard running, there is little to recover from and the aerobic system is the only thing being trained. The cost is that the top end fades: this is a rebuild or a holding pattern, not a way to race well.',
+    caution: 'If you race, plan for faster work after the base period. Speed fades when you never use it, and how quickly varies from runner to runner.',
     cycleWeeks: 1,
     patternFor() {
       return {
         label: 'Every week', q: [], long: 'maf_run', longPrefer: 'maf_long', easy: 'maf_run',
-        easyPrefer: 'maf_run', strides: true,
+        easyPrefer: 'maf_run',
         note: 'The heart-rate cap is absolute. Walk the hills if you have to — that is the method working, not failing.'
       };
     }
@@ -764,18 +759,18 @@
     family: 'Durability',
     tid: 'pyramidal',
     qualityDays: '2 per week, both on pre-fatigued legs',
-    summary: 'Two long-ish runs a week with the quality deliberately placed late in them, so every hard effort is produced on legs that are already tired.',
+    summary: 'A midweek medium-long run and a weekend long run, both with the quality placed late, so every hard effort is produced on legs that are already tired. Everything else is easy.',
     bestFor: 'Marathon and half marathon, and anyone whose pace falls apart in the last quarter of a race.',
-    research: 'Built on the 2025 durability literature: decoupling of heart rate from pace predicts marathon performance, and in an 82,000-runner analysis the most durable third reached measurable deterioration roughly 14 km later than the least durable third. Regular long runs are associated with better preservation of running economy and neuromuscular function under fatigue.',
+    research: 'Smyth et al. (Sports Medicine, 2022) analysed 82,303 marathon runners: the most durable third reached measurable heart-rate drift about 14 km later than the least durable third, and later drift went with faster marathons. Regular long runs are associated with better running economy under fatigue. Placing quality late in runs is a logical application, not a trial-tested plan.',
     why: 'Fresh-legs fitness and late-race fitness are different things, and only one of them decides a marathon. If durability is the trainable variable, training it directly beats hoping it appears.',
     cycleWeeks: 2,
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: i === 0 ? ['long_subt', 'subt_med'] : ['long_mp', 'subt_short'],
+        q: i === 0 ? ['long_subt'] : ['long_mp'],
         mediumLong: true,
-        long: i === 0 ? 'long_prog' : 'long_mp', easy: 'easy_strides',
-        note: i === 0 ? 'Midweek medium-long run carries the sub-T blocks; weekend long run is progressive.' : 'Midweek medium-long run carries MP blocks; the weekend run does too — this is the heavier of the two weeks.'
+        long: i === 0 ? 'long_mp' : 'long_prog', easy: 'easy_strides',
+        note: i === 0 ? 'Sub-T blocks late in the midweek run, marathon pace late in the weekend run.' : 'Marathon-pace blocks late in the midweek run; the weekend run is progressive.'
       };
     }
   });
@@ -792,14 +787,14 @@
     qualityDays: '2 sub-T + 2 strength',
     summary: 'A two-session sub-threshold backbone plus two structured gym sessions — heavy lower-body lifting and plyometrics — placed so they never compete with the running.',
     bestFor: 'Runners whose aerobic fitness has plateaued and whose limiter is running economy or injury resilience.',
-    research: 'Strength training with high loads (≥ 80% 1RM) improves running economy in meta-analysis, with larger effects at faster running speeds and in programmes lasting 10–14 weeks. Combining heavy loads with plyometrics outperforms either alone.',
+    research: 'A 2024 meta-analysis (Llanos-Lagos et al.) found that high-load strength training (at least 80% of one-rep max) gives a small improvement in running economy, more at faster speeds. Combining methods gave a moderate improvement, though with low certainty. Plyometrics helped at 12 km/h and slower.',
     why: 'Economy is the one determinant of performance that aerobic training barely touches once you are well trained. Heavy lifting moves it, costs two hours a week and does not interfere if you keep it off the easy days before quality.',
     cycleWeeks: 2,
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: i === 0 ? ['subt_med', 'subt_long'] : ['subt_short', 'cv'],
-        long: i === 0 ? 'long_easy' : 'long_prog', easy: 'easy_strides',
+        q: i === 0 ? ['subt_med', 'subt_long'] : ['subt_short', 'subt_long'],
+        long: 'long_easy', easy: 'easy_strides',
         forceStrength: true,
         note: 'Heavy lifting goes straight after a quality run, never the day before one. Plyometrics attach to an easy day.'
       };
@@ -825,8 +820,8 @@
       return {
         label: i === 0 ? 'Week A' : 'Week B',
         q: i === 0 ? ['subt_short', 'subt_long'] : ['subt_med', 'subt_long'],
-        long: 'long_easy', easy: 'easy_strides',
-        note: 'Deliberately leaves a spare day. Use it, do not fill it.'
+        long: 'long_easy', easy: 'easy_strides', strideDays: 2, easyAvoid: ['easy_strides_hill'],
+        note: 'Strides on two easy days; the third is plain easy running. Do not fill it.'
       };
     }
   });
@@ -843,7 +838,7 @@
     qualityDays: '2–3 per week',
     summary: 'Quality run on terrain rather than pace: hill reps, hilly fartlek and sub-threshold work on rolling ground, with the long run over hills.',
     bestFor: 'Trail and cross-country racing, and for building strength when flat pace targets are unachievable in heat or humidity.',
-    research: 'Uphill interval training has controlled-trial support for improving VO₂max, velocity at VO₂max and running economy, at lower impact loads than flat intervals.',
+    research: 'In a small trial, six weeks of uphill intervals improved 5 km time by about 2%, and the hardest hills did most for running economy (Barnes et al., 2013). Another trial found both uphill and flat intervals helped, with flat intervals helping more on a flat test (Ferley et al., 2013). Hills add strength and spare the legs; they do not replace flat work for a flat race.',
     why: 'Terrain is a pacing device. On hills the effort regulates itself, which makes this a good model for anyone who habitually runs their easy days too fast and their hard days too slow.',
     cycleWeeks: 2,
     patternFor(i) {
@@ -870,29 +865,29 @@
     tag: 'Track',
     family: 'Middle distance',
     tid: 'mixed',
-    qualityDays: '3 per week, five paces per 14 days',
+    qualityDays: '5 per fortnight, one at each pace',
     summary: 'Over a 14-day cycle you run quality sessions at five paces: your goal race pace, the two adjacent paces faster, and the two adjacent paces slower. Nothing is ever left untrained for more than a fortnight.',
     bestFor: 'Track racing from 800 m to 5 km, and anyone who races several distances in one season.',
-    research: 'Frank Horwill MBE, founder of the British Milers’ Club, formulated the Five Pace (or multi-tier) theory in the 1970s. Peter Coe used it for Sebastian Coe and called it "all embracing". Horwill’s companion "four-second rule" holds that pace slows by roughly four seconds per 400 m for men, five for women, with each step up in race distance.',
+    research: 'Frank Horwill MBE, founder of the British Milers’ Club, set out the five-pace (or multi-tier) theory in the 1970s; Peter Coe used it for Sebastian Coe. His sessions include 4 × 400 m at 800 m pace, 6 × 600 m at 1500 m pace, 6 × 1 km at 3 km pace and 4 × 1 mile at 5 km pace. His "four-second rule" says pace slows by about four seconds a lap with each step up in distance.',
     why: 'Horwill’s reasoning was pragmatic rather than physiological: a good 3 km time makes a good 5 km possible, and a good 5 km makes a good 10 km possible — so you train the neighbouring distances deliberately, not accidentally.',
-    caution: 'The four-second rule was derived from athletes much faster than most of us; the gaps between paces widen as you get slower. Use the app’s calculated zones rather than four seconds a lap.',
+    caution: 'The four-second rule was derived from athletes much faster than most of us; the gaps between paces widen as you get slower. The app uses your predicted race paces instead of four seconds a lap.',
     variants: [
-      { id: 'mid', name: 'Centred on 1500 m', note: 'Paces from 800 m to 5 km.' },
-      { id: 'five', name: 'Centred on 5 km', note: 'Paces from 1500 m to half marathon.' },
-      { id: 'ten', name: 'Centred on 10 km', note: 'Paces from 3 km to marathon.' }
+      { id: 'five', name: 'Centred on 5 km', note: 'Paces for 1500 m, 3 km, 5 km, 10 km and half marathon.' },
+      { id: 'mid', name: 'Centred on 1500 m', note: 'Paces for 400 m, 800 m, 1500 m, 3 km and 5 km.' },
+      { id: 'ten', name: 'Centred on 10 km', note: 'Paces for 3 km, 5 km, 10 km, half marathon and marathon.' }
     ],
     cycleWeeks: 2,
     patternFor(i, o) {
       const v = (o && o.variant) || 'five';
       const sets = {
-        mid: [['rep_speed', 'vo2_long', 'cv'], ['special_endurance', 'vo2_short', 'subt_med']],
-        five: [['vo2_long', 'cv', 'subt_med'], ['rep_speed', 'vo2_short', 'subt_long']],
-        ten: [['cv', 'subt_med', 'mp_tempo'], ['vo2_long', 'subt_long', 'subt_short']]
+        mid: [['hw_1500', 'hw_5k', 'hw_400'], ['hw_800', 'hw_3k']],
+        five: [['hw_1500', 'hw_10k', 'hw_5k'], ['hw_3k', 'hw_hm']],
+        ten: [['hw_5k', 'hw_mp', 'hw_10k'], ['hw_3k', 'hw_hm']]
       }[v];
       return {
-        label: i === 0 ? 'Week A — three of the five paces' : 'Week B — the other two, plus a repeat',
-        q: sets[i], long: i === 0 ? 'long_easy' : 'long_prog', easy: 'easy_strides',
-        note: 'Across the fortnight you will have run all five paces. Resist the urge to drop the two slowest — they are what make the fast ones repeatable.'
+        label: i === 0 ? 'Week A — three of the five paces' : 'Week B — the other two',
+        q: sets[i], long: 'long_easy', guardLong: true, easy: 'easy_strides',
+        note: 'Across the fortnight you run all five paces once. Do not drop the two slowest: they are what make the fast ones repeatable.'
       };
     }
   });
@@ -906,19 +901,19 @@
     tag: 'Historic',
     family: 'Middle distance',
     tid: 'mixed',
-    qualityDays: '3–4 interval days per week',
-    summary: 'Almost all running is done as short intervals grouped into sets — 100 m to 400 m — with active jog recoveries and "clearing" sets between the harder ones. Effort is called by feel (fresh, good, hard), never by a stopwatch target.',
+    qualityDays: '4 interval-set days per week',
+    summary: 'Four days a week of short intervals grouped into sets — 100 m to 400 m — with active jog recoveries and "clearing" sets between the harder ones. Effort is called by feel (fresh, good, hard), never by a stopwatch target.',
     bestFor: 'Runners who want high aerobic volume without the mechanical staleness of long steady running, and anyone racing 1500 m to 5 km.',
-    research: 'Mihály Iglói coached athletes to 27 world records from 1500 m to 10,000 m, including Bob Schul (Olympic 5000 m champion, 1964) and László Tábori. His athletes ran short reps year-round rather than a continuous base phase, and he distinguished "short swing" (high cadence, short stride) from "long swing" (longer stride, lower cadence) work.',
+    research: 'Mihály Iglói coached Sándor Iharos, László Tábori and Bob Schul (Olympic 5000 m champion, 1964). A 2025 review credits his athletes with 31 world records; other counts run from 27 to 49. They trained twice a day, almost entirely in short reps. The easy run and long run here are this app’s concession to runners training once a day.',
     why: 'Grouping a large volume of short efforts into sets, with active recovery inside and between them, lets you accumulate far more fast running than a conventional session allows — and because no single rep is long, the mechanics stay clean throughout.',
     caution: 'Iglói adjusted every session to how the athlete looked that day. Without a coach watching, the discipline has to come from you: if a set stops feeling "fresh", it has stopped being this method.',
     cycleWeeks: 2,
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: i === 0 ? ['igloi_set', 'igloi_set', 'cv'] : ['igloi_set', 'igloi_set', 'vo2_short'],
-        long: 'long_easy', easy: 'easy_strides',
-        note: 'Call the efforts by word, not by watch. "Fresh" should feel like you could do twenty more.'
+        q: i === 0 ? ['igloi_classic', 'igloi_100s', 'igloi_200_sets', 'igloi_100s'] : ['igloi_200_sets', 'igloi_100s', 'igloi_300_mixed', 'igloi_100s'],
+        long: 'long_easy', easy: 'easy',
+        note: 'Call the efforts by word, not by watch. "Fresh" should feel like you could do twenty more. The 100s days are the light ones.'
       };
     }
   });
@@ -931,11 +926,11 @@
     short: 'Gerschler intervals',
     tag: 'Autoregulated',
     family: 'Middle distance',
-    tid: 'polarized',
+    tid: 'pyramidal',
     qualityDays: '2 per week',
     summary: 'The rep ends when heart rate reaches a ceiling. The recovery ends when it falls back to a floor. When the recovery stops arriving inside about ninety seconds, the session is over — however many reps that turns out to be.',
     bestFor: 'Anyone who habitually over-runs their hard days, and anyone training through heat, altitude or broken sleep where a fixed rep count is a bad idea.',
-    research: 'Woldemar Gerschler, working with cardiologist Herbert Reindell in the 1930s–50s, built the original interval method around cardiac adaptation during the recovery rather than during the effort. Rudolf Harbig’s 800 m world record came from it.',
+    research: 'Woldemar Gerschler, working with cardiologist Herbert Reindell in the 1930s–50s, built the original interval method around cardiac adaptation during the recovery rather than during the effort: run until heart rate nears 180 bpm, then wait for it to fall to about 120. The app scales both limits to your own threshold heart rate. Rudolf Harbig’s 800 m world record came from it.',
     why: 'Almost every other session fixes the dose in advance and hopes your body agrees. This one asks your heart rate how the day is going and sets the dose accordingly — which is why the session count varies from twelve one week to twenty the next, and why that is a feature.',
     caution: 'Needs a reliable heart-rate reading. A wrist optical sensor during hard reps is often not reliable; use a chest strap, or run this by breathing instead.',
     cycleWeeks: 2,
@@ -962,7 +957,7 @@
     qualityDays: '2 specific + 1 aerobic',
     summary: 'Reps at and faster than race pace with long, genuine recoveries — broken races, 300s and 600s — sitting on top of a sub-threshold aerobic session and a long run.',
     bestFor: '800 m and 1500 m racing, where the last 200 m is decided by how long you can keep producing speed while acidotic.',
-    research: 'The differentiated-endurance approach used throughout middle-distance coaching, and the multi-tier framework Peter Coe credited for Sebastian Coe’s 1500 m golds in 1980 and 1984.',
+    research: 'A 2021 review of elite 800 m and 1500 m training (Haugen et al.) describes the same mix: threshold runs, VO₂max intervals of 2–4 minutes at 3–10 km pace, and faster lactate sessions. It also draws on the multi-tier framework Peter Coe credited for Sebastian Coe’s 1500 m golds in 1980 and 1984.',
     why: 'Aerobic fitness sets how fast you can run the first 600 m of an 800 m; special endurance decides what is left afterwards. Only one of those is trained by threshold work.',
     caution: 'Take the recoveries as written. Cutting them turns a speed session into a mediocre VO₂max session and costs you the adaptation you came for.',
     cycleWeeks: 2,
@@ -970,7 +965,8 @@
       return {
         label: i === 0 ? 'Week A' : 'Week B',
         q: i === 0 ? ['special_endurance', 'vo2_long', 'subt_med'] : ['special_endurance', 'rep_speed', 'subt_long'],
-        long: 'long_easy', easy: 'easy_strides',
+        prefer: { vo2_long: 'vo2_5x1k' },
+        long: 'long_easy', guardLong: true, easy: 'easy_strides',
         note: 'Strides on every easy day are not optional in this method — they are what keep the specific sessions runnable.'
       };
     }
@@ -987,26 +983,26 @@
     short: 'Iten group week',
     tag: 'Tradition',
     family: 'Group traditions',
-    tid: 'pyramidal',
-    qualityDays: 'Track Tuesday, fartlek Thursday, long Saturday',
-    summary: 'The weekly timetable almost everyone in Iten follows: easy Monday, track Tuesday, easy Wednesday, fartlek Thursday, easy Friday, long run Saturday. Easy days genuinely easy; hard days properly hard; nothing in between.',
+    tid: 'polarized',
+    qualityDays: 'Track + fartlek + long run',
+    summary: 'The weekly timetable almost everyone in Iten follows: easy Monday, track Tuesday, easy Wednesday, fartlek Thursday, easy Friday, long run Saturday. Easy days genuinely easy; hard days properly hard; nothing in between. Your own rest and long-run days decide where the sessions land here; pick Sunday off and a Saturday long run to match it exactly.',
     bestFor: 'Runners who want a simple, repeatable week with no decisions in it, and who race from 10 km to the marathon.',
     research: 'The Iten weekly structure is consistently described by visiting journalists and coaches — Monday easy or steady, Tuesday track, Thursday fartlek, Saturday long — and followed by roughly a thousand athletes in the town at peak season, most without a coach. Reviews of elite long-distance training place weekly volume at 160–220 km for marathoners with ≥80% of it at low intensity.',
     why: 'There is nothing clever here. What makes it work is that the easy days are run slowly enough — "pole pole" — that the two hard days can be run genuinely hard, every week, for years.',
     caution: 'The volume those athletes run is not the point and not transferable. The structure is. Apply the shape at whatever volume you can actually recover from.',
     variants: [
-      { id: 'classic', name: 'Track Tuesday, fartlek Thursday', note: 'The standard week.' },
-      { id: 'progressive', name: 'With the progressive Monday run', note: 'Monday becomes a Kenyan-style build-up run rather than easy.' }
+      { id: 'classic', name: 'Track and fartlek', note: 'The standard week.' },
+      { id: 'progressive', name: 'With a weekly progressive run', note: 'One easy run becomes a Kenyan-style build-up, and the long run stays easy.' }
     ],
     cycleWeeks: 2,
     patternFor(i, o) {
       const v = (o && o.variant) || 'classic';
-      const q = v === 'progressive' ? ['buildup', 'vo2_long', 'fartlek'] : ['vo2_long', 'fartlek'];
+      const prog = v === 'progressive';
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: q,
-        prefer: { fartlek: 'fart_jono', buildup: 'buildup_kenyan', vo2_long: i === 0 ? 'vo2_5x1k' : 'vo2_6x1200' },
-        long: i === 0 ? 'long_easy' : 'long_prog', easy: 'easy',
+        q: prog ? ['buildup', 'vo2_long', 'fartlek'] : ['vo2_long', 'fartlek'],
+        prefer: { fartlek: i === 0 ? 'fart_iten_1_1' : 'fart_iten_2_1', buildup: 'buildup_kenyan', vo2_long: i === 0 ? 'vo2_5x1k' : 'vo2_6x1200' },
+        long: i === 0 || prog ? 'long_easy' : 'long_prog', guardLong: prog, easy: 'easy',
         note: 'The easy days are the method. If they are not noticeably slow, the hard days will not be hard enough.'
       };
     }
@@ -1021,20 +1017,20 @@
     tag: 'High volume',
     family: 'Group traditions',
     tid: 'pyramidal',
-    qualityDays: '2 build-up runs + 1 long run',
-    summary: 'Volume carried by frequent easy running, with quality delivered as unbroken build-up runs that start easy and finish near threshold rather than as interval sessions.',
+    qualityDays: '1 build-up run + 1 interval session or pace run',
+    summary: 'Volume carried by frequent easy running, with a build-up run every week that starts easy and finishes near threshold, and a second session that alternates between kilometre intervals and a long continuous pace run.',
     bestFor: 'Runners whose aerobic ceiling, not their top end, is the limiter — and who would rather run continuously than count reps.',
-    research: 'The Japanese collegiate ekiden tradition is characterised by very high weekly volume, a high frequency of runs, and progression runs ("build-ups") as the main quality session. Reviews of elite long-distance training report 11–14 sessions a week with ≥80% at low intensity.',
+    research: 'Japanese university ekiden teams run very high volume, often twice a day. A first-hand account of Hakone training describes 20 km pace runs that start slowly and speed up, 5 × 1 km after a 12 km run, and 5 × 2 km. The weekly mix here is this app’s own arrangement at club-runner volume.',
     why: 'A build-up run delivers thirty minutes of threshold-adjacent work without a single recovery jog, and finishes with the hardest running on the most fatigued legs. It is a marathon session disguised as an ordinary run.',
     caution: 'Rests entirely on being able to absorb the volume. If you are not already running six days a week comfortably, this is the wrong starting point.',
     cycleWeeks: 2,
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: i === 0 ? ['buildup', 'buildup'] : ['buildup', 'subt_long'],
-        prefer: { buildup: i === 0 ? 'buildup_3stage' : 'buildup_long_fin' },
-        long: i === 0 ? 'long_prog' : 'long_mp', easy: 'easy',
-        note: 'Never stop during a build-up run. The continuity is the stimulus — stopping turns it into an ordinary tempo.'
+        q: i === 0 ? ['buildup', 'cv'] : ['buildup', 'mp_tempo'],
+        prefer: { buildup: i === 0 ? 'buildup_3stage' : 'buildup_long_fin', cv: 'cv_6x1k', mp_tempo: 'mp_cont_40' },
+        long: i === 0 ? 'long_easy' : 'long_prog', easy: 'easy',
+        note: i === 0 ? 'A build-up run and kilometre reps. Never stop during a build-up run: the continuity is the stimulus.' : 'A build-up run and a long pace run. Hold the pace run even rather than racing it.'
       };
     }
   });
@@ -1054,8 +1050,8 @@
     qualityDays: '1 quality session + a long weekend',
     summary: 'A long run on each of two consecutive days every other week, one weekday quality session to keep the engine honest, and deliberate practice of fuelling and terrain on every long effort.',
     bestFor: '50 km, 100 km and 100-mile racing, especially on trail.',
-    research: 'Back-to-back long runs are the standard structure in trail and ultra coaching — Jason Koop’s Training Essentials for Ultrarunning treats them as a block-training device, and typical competitive 100 km plans pair a long run of five to six hours with a second of two-and-a-half to three-and-a-half hours the following day.',
-    why: 'The second day is the session. One enormous long run teaches you what twenty miles feels like; two consecutive ones teach you what mile fifty feels like, at a fraction of the recovery cost of a single run that long.',
+    research: 'Back-to-back long runs are common in trail and ultra coaching. Jason Koop, in Training Essentials for Ultrarunning, treats them as a form of block training: the gain comes from a concentrated load, not from tired legs being special in themselves.',
+    why: 'Two consecutive long runs add up to more running than one session could sensibly hold, with a night of recovery between them. The second day is also the best rehearsal you will get for fuelling and pacing on tired legs.',
     caution: 'Every other week at most, and never into a week you need to race in. Back-to-back weekends are the most reliable way to dig a hole in an ultra build.',
     variants: [
       { id: 'alternate', name: 'Back-to-back every other week', note: 'The sustainable default.' },
@@ -1066,10 +1062,10 @@
       const v = (o && o.variant) || 'alternate';
       const b2b = v === 'weekly' || i === 1;
       return {
-        label: i === 0 ? 'Week A — single long run' : 'Week B — back-to-back weekend',
-        q: i === 0 ? ['subt_long', 'vert'] : ['cv'],
+        label: b2b ? 'Week ' + 'AB'[i] + ' — back-to-back weekend' : 'Week A — single long run',
+        q: i === 0 ? ['subt_long'] : ['cv'],
         b2bLong: b2b,
-        long: i === 0 ? 'long_prog' : 'long_easy', easy: 'easy',
+        long: 'long_easy', longPrefer: 'long_hilly', easy: 'easy',
         note: b2b
           ? 'Two long runs on consecutive days. Run the second entirely by effort and treat it as fuelling practice.'
           : 'A single long run this week. Use the extra recovery — next week is the hard one.'
@@ -1089,16 +1085,16 @@
     qualityDays: '1 climbing + 1 descending + 1 threshold',
     summary: 'Climbing volume as its own trainable quantity, controlled downhill work to build eccentric tolerance, power-hiking practice, and one flat threshold session to keep the engine honest.',
     bestFor: 'Mountain and trail races with significant elevation, vertical kilometre events, and ultras on technical ground.',
-    research: 'Uphill interval training has controlled-trial support for improving running economy and VO₂max at lower impact loading than flat intervals. Trail and ultra coaching treats accumulated vertical gain and race-specific terrain as primary training variables alongside volume.',
+    research: 'Six weeks of uphill intervals improved 5 km time and running economy in a small trial (Barnes et al., 2013). For descending, a first bout of downhill running makes the next one less sore, which is the reason for a small weekly dose; it does not appear to improve flat running economy. Trail coaching treats vertical gain and race terrain as training variables alongside volume.',
     why: 'In a mountain race the two things that end your day are climbs you have not trained for and descents your quadriceps have not seen. Both are trainable, and neither improves from running on the flat.',
     caution: 'Build the downhill work up very slowly. Eccentric soreness peaks about two days afterwards and can linger for a week; starting with eight reps instead of three is the classic mistake.',
     cycleWeeks: 2,
     patternFor(i) {
       return {
         label: i === 0 ? 'Week A' : 'Week B',
-        q: i === 0 ? ['vert', 'downhill', 'subt_med'] : ['vert', 'subt_long'],
+        q: i === 0 ? ['vert', 'downhill', 'subt_med'] : ['vert', 'downhill', 'subt_long'],
         prefer: { vert: i === 0 ? 'vert_blocks' : 'vert_hike_run' },
-        long: 'long_hilly', easy: 'easy',
+        long: 'long_hilly', guardLong: true, easy: 'easy',
         note: 'Run by heart rate and breathing. On a steep climb your pace tells you about the gradient, not about your effort.'
       };
     }

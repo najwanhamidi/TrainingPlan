@@ -194,7 +194,28 @@
       const cand = (longDay + 6) % 7;
       if (cand !== restDay) b2bDay = cand;
     }
-    const qDays = placeQuality(restDay, longDay, nQ, (restDay + 1) % 7, b2bDay == null ? [] : [b2bDay]);
+    const blocked = b2bDay == null ? [] : [b2bDay];
+    let qDays = placeQuality(restDay, longDay, nQ, (restDay + 1) % 7, blocked);
+    /* Weeks run Monday to Sunday, so a hard Sunday followed by a hard Monday
+     * is invisible to a scheduler that sees one week at a time. Steer clear of
+     * Monday after a hard Sunday, and leave Sunday free where the week has
+     * room, unless that only moves the back-to-back pair somewhere else. */
+    if (pat.guardLong) {
+      const longIsHard = hardness(pat.long || 'long_easy') >= 2;
+      const clashes = (ds) => {
+        const hard = ds.concat(longIsHard ? [longDay] : []);
+        return hard.filter((d) => d !== 0 && hard.indexOf((d + 1) % 7) >= 0).length
+          + (args.prevSundayHard && hard.indexOf(1) >= 0 ? 1 : 0);
+      };
+      const cost = (ds) => clashes(ds) * 10 + (ds.indexOf(0) >= 0 ? 1 : 0);
+      [[1], [0], [0, 1]].forEach((extra) => {
+        const alt = placeQuality(restDay, longDay, nQ, (restDay + 1) % 7, blocked.concat(extra));
+        if (alt.length === nQ && cost(alt) < cost(qDays)) qDays = alt;
+      });
+    }
+    /* Sessions are handed out Monday first, so the days have to be in that
+     * order too or a Sunday session gets matched to the wrong slot. */
+    qDays.sort((x, y) => ((x + 6) % 7) - ((y + 6) % 7));
 
     /* If the long run itself carries quality, do not also put the week's
      * hardest session on the day before it. Reorder the quality slots so the
@@ -217,6 +238,23 @@
           const tmp = qList[target];
           qList[target] = qList[idxBefore];
           qList[idxBefore] = tmp;
+          qReordered = true;
+        }
+      }
+    }
+    /* An easy long run is still the longest run of the week, so a method can
+     * ask for its hardest session to stay clear of the days either side. */
+    if (pat.guardLong && !qReordered && qList.length > 1 && qDays.length === qList.length) {
+      const gapToLong = (d) => Math.min((longDay - d + 7) % 7, (d - longDay + 7) % 7);
+      let hardest = 0;
+      for (let i = 1; i < qList.length; i++) if (hardness(qList[i]) > hardness(qList[hardest])) hardest = i;
+      if (hardness(qList[hardest]) >= 5 && gapToLong(qDays[hardest]) === 1) {
+        let target = hardest;
+        qDays.forEach((d, i) => { if (gapToLong(d) > gapToLong(qDays[target])) target = i; });
+        if (target !== hardest) {
+          const tmp = qList[target];
+          qList[target] = qList[hardest];
+          qList[hardest] = tmp;
           qReordered = true;
         }
       }
@@ -551,11 +589,15 @@
     for (let i = 0; i < totalWeeks; i++) weekStarts.push(U.addDays(startISO, i * 7));
     const taper = buildTaper(weekStarts, raceISO, taperDays, state);
 
+    let prevSundayHard = false;
     const weeks = weekStarts.map((ws, i) => {
       const load = loadFor(i, totalWeeks, state, taper, method);
       const cycleIndex = i % method.cycleWeeks;
       const cycleNumber = Math.floor(i / Math.max(1, method.cycleWeeks));
-      return buildWeek({ state, zones, weekIndex: i, cycleIndex, cycleNumber, startISO: ws, method, load, taper });
+      const wk = buildWeek({ state, zones, weekIndex: i, cycleIndex, cycleNumber, startISO: ws, method, load, taper, prevSundayHard });
+      const sun = wk.days.find((d) => d.dow === 0);
+      prevSundayHard = !!sun && sun.sessions.some((s) => s.quality >= 12);
+      return wk;
     });
 
     // race day + the final days

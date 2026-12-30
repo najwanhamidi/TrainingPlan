@@ -758,6 +758,45 @@
     { id: 'manual', name: 'Manual entry', kind: 'manual', note: 'Your own bpm bands, seeded from whichever system you had selected.' }
   ];
 
+  /* ------------------------------------------------------------------ *
+   * Published Norwegian Singles paces (optional)
+   *
+   * By default the sub-T tiers here are a fraction of threshold speed. The
+   * community guides to the singles method state them as race-pace
+   * equivalents instead, which come out faster, most of all on the short
+   * reps: 12–15 km pace sits at or just above a runner's hour pace. The short
+   * reps and one-minute rests are what is meant to keep lactate down.
+   *
+   * Applies to the two singles methods only, so switching to another method
+   * never carries these paces across.
+   * ------------------------------------------------------------------ */
+  const NSM = {
+    METHODS: ['nsa_evergreen', 'nsa_pure'],
+    PACES: { subt_short: [12000, 15000], subt_med: [20000, 21097.5], subt_long: [25000, 30000] },
+    LABEL: { subt_short: '12–15 km race pace', subt_med: '20 km to half-marathon race pace', subt_long: '25–30 km race pace' },
+    EASY_MAX: 0.70
+  };
+  function nsmPredict(computed, paceSource) {
+    if (!computed || paceSource === 'manual') return null;
+    const R = computed.results || {};
+    const fn = (id) => (id === 'manualk' ? computed.manualK : id === 'tworace' ? computed.two : R[id]);
+    const own = fn(paceSource);
+    if (own && own.predict) return own.predict;
+    const ids = paceSource === 'average' ? Object.keys(R) : SUGGEST_WEIGHTS.mp;
+    const fs = ids.map(fn).filter((r) => r && !r.error && r.predict).map((r) => r.predict);
+    return fs.length ? (m) => avg(fs.map((f) => f(m))) : null;
+  }
+  function nsmPaces(computed, paceSource) {
+    const predict = nsmPredict(computed, paceSource);
+    if (!predict) return null;
+    const out = {};
+    Object.keys(NSM.PACES).forEach((k) => {
+      const p = NSM.PACES[k].map((m) => predict(m) / m * 1000);
+      if (p.every((x) => isFinite(x) && x > 0)) out[k] = [Math.min(p[0], p[1]), Math.max(p[0], p[1])];
+    });
+    return Object.keys(out).length === 3 ? out : null;
+  }
+
   function resolve(state) {
     const unit = state.unit || 'km';
     const lthr = Math.round(Number(state.lthr) || 178);
@@ -800,6 +839,14 @@
       }
     }
 
+    // published Norwegian Singles paces, when asked for
+    const nsmWanted = state.nsaPaces === 'published' && NSM.METHODS.indexOf(state.methodId) >= 0;
+    const nsm = { available: NSM.METHODS.indexOf(state.methodId) >= 0, paces: false, easyHr: false };
+    if (nsmWanted && raceOk) {
+      const pub = nsmPaces(computed, paceSource);
+      if (pub) { activePace = Object.assign({}, activePace, pub); nsm.paces = true; paceLabel += ' + published NSM sub-T'; }
+    }
+
     // weather / heat de-rating: paces only, HR caps untouched
     const wx = WEATHER.find((w) => w.id === (state.weather || 'ideal')) || WEATHER[0];
     const derated = {};
@@ -826,6 +873,18 @@
       else { activeHr = hrSets.suggested; hrLabel = 'Suggested'; }
     }
 
+    /* The published easy limit is 70% of maximum heart rate. It needs a real
+     * maximum, so without one the usual band stays. */
+    const maxHr = Number(state.maxHr) || 0;
+    if (nsmWanted && maxHr > 0 && hrSource !== 'manual' && activeHr.easy) {
+      const top = Math.round(maxHr * NSM.EASY_MAX);
+      const limit = (z) => (z ? Object.assign({}, z, { min: Math.min(z.min, top - 10), max: Math.min(z.max, top), cap: top }) : z);
+      if (activeHr.easy.cap == null || top < activeHr.easy.cap) {
+        activeHr = Object.assign({}, activeHr, { easy: limit(activeHr.easy), recovery: limit(activeHr.recovery) });
+        nsm.easyHr = true;
+      }
+    }
+
     // --- merged zone table used everywhere downstream ---
     const zones = {};
     ZONE_META.forEach((meta) => {
@@ -839,6 +898,10 @@
         nativeIn: paceSets.models.filter((m) => m.native && m.native[meta.key]).map((m) => m.short),
         spread: paceSets.spread[meta.key] || null
       };
+      if (nsm.paces && NSM.PACES[meta.key]) {
+        zones[meta.key].suggestNote = 'Published Norwegian Singles pace: ' + NSM.LABEL[meta.key] + '. Start at the slower end.';
+        zones[meta.key].role = zones[meta.key].role.replace('still strictly under LT2', 'close to LT2 pace, so keep the reps short and the heart-rate cap firm');
+      }
     });
 
     const twoRace = (computed && computed.two && paceSets.models.some((m) => m.id === 'tworace'))
@@ -853,7 +916,7 @@
       unit, lthr, raceOk, twoRace, computed,
       paceSets, hrSets, zones,
       paceSource, paceLabel, hrSource, hrLabel,
-      weather: wx,
+      weather: wx, nsm,
       meta: ZONE_META, keys: ZONE_KEYS
     };
   }
@@ -886,7 +949,7 @@
 
   const API = {
     ZONE_META, ZONE_KEYS, zoneMeta, SPEED_FRACTION, HR_MAP, SUGGEST_NOTE,
-    PACE_SOURCES, HR_SOURCES, WEATHER,
+    PACE_SOURCES, HR_SOURCES, WEATHER, NSM, nsmPaces,
     spreadFactor, ladder, reconcile, suggest, solveRaceTimeFor, solveLthrFor, summariseChecks, twoRaceResult, manualKResult, manualKWarnings, twoRaceWarnings, distanceForTime, deriveModelZones, buildPaceSets, buildHrSets, resolve, seedPace, seedHr
   };
   root.Zones = API;

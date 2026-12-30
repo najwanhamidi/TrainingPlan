@@ -56,6 +56,7 @@
     maxHr: 0,
     useManualK: false,
     manualK: 1.06,
+    nsaPaces: 'calibrated',
     excludeHills: false,
     /* Export preferences are sticky: the options panel and the per-session
      * menu are two ways into the same settings, and a belt's top speed is
@@ -215,6 +216,18 @@
       const v = m.variants.find((x) => x.id === S.variant);
       $('variant-note').textContent = v ? v.note : '';
     } else { $('variant-box').classList.add('hidden'); }
+
+    $('nsm-box').classList.toggle('hidden', !zones.nsm.available);
+    $('nsm-paces').checked = S.nsaPaces === 'published';
+    if (zones.nsm.available) {
+      const on = S.nsaPaces === 'published';
+      $('nsm-note').textContent = !on ? ''
+        : (zones.nsm.paces ? 'Short reps now sit close to your threshold pace. If heart rate passes the cap, slow down. '
+          : 'Not applied: these paces come from a race result, so they need one, and a pace source other than manual. ')
+          + (zones.nsm.easyHr ? 'Easy runs are capped at 70% of your maximum heart rate.'
+            : Number(S.maxHr) > 0 ? 'Your easy heart-rate cap is unchanged.'
+              : 'Enter your maximum heart rate to also apply the published easy-run cap (70% of maximum).');
+    }
 
     const haveTwo = !!(zones.paceSets.models || []).some((m) => m.id === 'tworace');
     const haveK = !!(zones.paceSets.models || []).some((m) => m.id === 'manualk');
@@ -1442,6 +1455,7 @@
     const num = (id, key, lo, hi) => {
       $(id).onchange = () => { S[key] = U.clamp(Math.round(Number($(id).value) || 0), lo, hi); render(); };
     };
+    $('nsm-paces').onchange = () => { S.nsaPaces = $('nsm-paces').checked ? 'published' : 'calibrated'; render(); };
     $('variant-sel').onchange = () => { S.variant = $('variant-sel').value; S.overrides = {}; render(); };
     $('race-dist').onchange = () => { S.raceDistKey = $('race-dist').value; render(); };
     $('custom-dist').onchange = () => { S.customDist = U.clamp(Number($('custom-dist').value) || 10000, 200, 200000); render(); };

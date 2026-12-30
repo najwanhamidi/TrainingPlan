@@ -57,38 +57,57 @@
   add({
     id: 'nsa_evergreen',
     dist: { '1500': 1, '5k': 3, '10k': 3, 'hm': 3, 'm': 2, 'trail': 1 },
-    distNote: 'Built as a general engine for 5 km through the marathon. The rotating third slot is what keeps 5 km sharpness alive; for a marathon build, lengthen the long run rather than adding sessions.',
+    distNote: 'Built as a general engine for 5 km through the marathon. The rotating slot keeps some work above threshold in the month; for a marathon build, lengthen the long run rather than adding sessions.',
     name: 'NSA+ Evergreen (4-week rolling loop)',
     short: 'NSA+ Evergreen',
     tag: 'Recommended',
     family: 'Sub-threshold',
     tid: 'threshold',
-    qualityDays: '2–3 per week',
-    summary: 'Keeps a two-session sub-threshold backbone every single week and rotates the third stimulus through sub-T long reps, a VO₂max ceiling session and critical velocity, while the long run cycles easy → progressive → sub-T → marathon pace.',
+    qualityDays: '3 per week, counting a hard long run',
+    summary: 'Norwegian Singles with one swap a week. Every week has exactly three hard days: three sub-T sessions; or two plus a faster session; or two weekday sessions plus a long run that carries the third.',
     bestFor: 'Being permanently ready to race anything from 5 km to the marathon without ever entering a block.',
-    research: 'Built on the lactate-guided threshold model described by Casado, Foster, Bakken & Tjelta (2023), with a VO₂max ceiling session drawn from Rønnestad\'s micro-interval work and a durability long run informed by the 2025 decoupling literature.',
-    why: 'A pure sub-threshold week is superb for threshold but slowly erodes the top end and the long-run durability that marathon racing needs. Rotating the third slot on a four-week loop keeps all three alive at a cost of one session a month each.',
+    research: 'This is this app\'s own hybrid, not a published plan. The base is Norwegian Singles as popularised by James Copeland (sirpoc), within the lactate-guided threshold model reviewed by Casado, Foster, Bakken & Tjelta (2023). The swaps follow the published rule that a faster session or a hard long run replaces a sub-T session and is never added on top. The 30/15 s VO₂max session comes from Rønnestad\'s studies of trained cyclists, so its benefit for runners is an extrapolation.',
+    why: 'Three sub-T sessions a week is a complete method by itself, and a plateau is not proof that you need faster work: check consistency, pacing, sleep and load first. The swaps here are for runners who want some VO₂max, critical-velocity and race-pace work in every month, and accept fewer sub-T minutes in exchange.',
     variants: [
-      { id: 'balanced', name: 'Balanced (default)', note: 'Rotates sub-T long, VO₂max, durability and MP.' },
-      { id: 'threshold_heavy', name: 'Threshold-heavy', note: 'Third slot stays sub-T; only the long run rotates.' },
-      { id: 'speed_leaning', name: 'Speed-leaning', note: 'Third slot alternates VO₂max and CV every cycle.' }
+      { id: 'balanced', name: 'Balanced (default)', note: 'One week each of pure sub-T, VO₂max, sub-T long run, and CV plus marathon pace.' },
+      { id: 'threshold_heavy', name: 'Threshold-heavy', note: 'Nothing above threshold. The third sub-T session moves into the long run two weeks in four.' },
+      { id: 'speed_leaning', name: 'Speed-leaning', note: 'Every week swaps one sub-T session for VO₂max or CV work.' }
     ],
     cycleWeeks: 4,
+    /* Three hard days a week is the limit in every variant, and a long run
+     * with quality in it counts as one of them: it replaces a weekday session.
+     * guardLong keeps hard sessions off the days either side of the long run
+     * wherever the calendar allows. The swapped session is listed last so a
+     * taper that drops a session drops that one first. */
     patternFor(i, o) {
       const v = (o && o.variant) || 'balanced';
-      const thirds = v === 'threshold_heavy' ? ['subt_long', 'subt_long', 'subt_long', 'subt_long']
-        : v === 'speed_leaning' ? ['vo2_short', 'cv', 'vo2_long', 'cv']
-          : ['subt_long', 'vo2_short', null, 'cv'];
-      const longs = ['long_easy', 'long_prog', 'long_subt', 'long_mp'];
-      const notes = [
-        'Base week: three sub-T sessions, easy long run. The most repeatable week of the four.',
-        'Ceiling week: the third session goes above threshold to defend VO₂max.',
-        'Durability week: only two sub-T sessions, with the threshold work moved into the long run on tired legs.',
-        'Race-pace week: a CV session plus marathon-pace work inside the long run.'
-      ];
-      const q = ['subt_short', 'subt_med'];
-      if (thirds[i]) q.push(thirds[i]);
-      return { label: 'Week ' + (i + 1), q: q, long: longs[i], easy: 'easy_strides', note: notes[i] };
+      const S = 'subt_short', D = 'subt_med', L = 'subt_long';
+      const easyLong = 'long_easy';
+      const table = {
+        balanced: [
+          [[S, D, L], easyLong, 'Base week: three sub-T sessions and an easy long run. The most repeatable week of the four.'],
+          [[S, D, 'vo2_short'], easyLong, 'Ceiling week: a VO₂max session replaces the third sub-T session. The long run stays easy.'],
+          [[S, D], 'long_subt', 'Durability week: the third sub-T session moves into the long run.'],
+          [[D, 'cv'], 'long_mp', 'Race-pace week: CV replaces one sub-T session and marathon pace in the long run replaces another.']
+        ],
+        threshold_heavy: [
+          [[S, D, L], easyLong, 'Base week: three sub-T sessions and an easy long run.'],
+          [[S, D, L], easyLong, 'The base week again, so you can compare the same sessions a week apart.'],
+          [[S, D], 'long_subt', 'Durability week: the third sub-T session moves into the long run.'],
+          [[S, D], 'long_mp', 'Race-pace week: marathon pace in the long run replaces the third sub-T session.']
+        ],
+        speed_leaning: [
+          [[S, D, 'vo2_short'], easyLong, 'Short VO₂max intervals replace the third sub-T session.'],
+          [[S, D, 'cv'], easyLong, 'Critical velocity replaces the third sub-T session.'],
+          [[S, D, 'vo2_long'], easyLong, 'Longer VO₂max intervals replace the third sub-T session.'],
+          [[D, 'cv'], 'long_mp', 'CV and a marathon-pace long run each replace a sub-T session.']
+        ]
+      };
+      const w = (table[v] || table.balanced)[i];
+      return {
+        label: 'Week ' + (i + 1), q: w[0].slice(), long: w[1], easy: 'easy_strides', note: w[2], guardLong: true,
+        longPrefer: w[1] === easyLong ? 'long_easy' : null
+      };
     }
   });
 

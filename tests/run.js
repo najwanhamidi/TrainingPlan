@@ -1367,6 +1367,100 @@ t('the manual exponent is offered as a pace source and is bounded', () => {
   eq(E.calcManualK({ m: 5000, t: 1200 }, 0), null);
 });
 
+
+/* ================= NSA+ Evergreen follows the published rules ================= */
+const NSA_VARIANTS = ['balanced', 'threshold_heavy', 'speed_leaning'];
+const isHard = (d) => d.sessions.some((s) => s.quality >= 12);
+t('NSA+ never schedules more than three hard days in a week', () => {
+  NSA_VARIANTS.forEach((variant) => {
+    for (let r = 0; r < 7; r++) for (let l = 0; l < 7; l++) {
+      if (r === l) continue;
+      const p = Pl.plan(Object.assign({}, baseState, { variant, restDay: r, longDay: l, durationValue: 12 }), Zres);
+      p.weeks.forEach((w) => {
+        const n = w.days.filter(isHard).length;
+        ok(n <= 3, variant + ' rest ' + r + ' long ' + l + ' week ' + (w.index + 1) + ': ' + n + ' hard days');
+      });
+    }
+  });
+});
+t('NSA+ has no back-to-back hard days unless the calendar forces one', () => {
+  // a Sunday or Monday long run with Tue, Thu or Sat off cannot avoid one pair a cycle
+  const forced = (r, l) => (l === 0 || l === 1) && [2, 4, 6].indexOf(r) >= 0;
+  NSA_VARIANTS.forEach((variant) => {
+    for (let r = 0; r < 7; r++) for (let l = 0; l < 7; l++) {
+      if (r === l) continue;
+      const p = Pl.plan(Object.assign({}, baseState, { variant, restDay: r, longDay: l, durationValue: 12 }), Zres);
+      const hard = [].concat.apply([], p.weeks.map((w) => w.days.map(isHard)));
+      const pairs = hard.filter((h, i) => h && hard[i + 1]).length;
+      ok(pairs <= (forced(r, l) ? 3 : 0), variant + ' rest ' + r + ' long ' + l + ': ' + pairs + ' back-to-back pairs');
+    }
+  });
+});
+t('NSA+ easy long runs stay easy and quality time stays inside 25%', () => {
+  NSA_VARIANTS.forEach((variant) => {
+    const p = Pl.plan(Object.assign({}, baseState, { variant, durationValue: 24 }), Zres);
+    p.weeks.forEach((w) => {
+      let q = 0, m = 0;
+      w.days.forEach((d) => d.sessions.forEach((s) => { q += s.quality || 0; m += s.totalMin || 0; }));
+      ok(q / m <= 0.25, variant + ' week ' + (w.index + 1) + ' is ' + Math.round(q / m * 100) + '% quality');
+      const long = w.days.find((d) => d.role === 'long').sessions[0];
+      if (w.days.filter((d) => d.role === 'quality').length === 3) eq(long.id, 'long_easy', variant + ' week ' + (w.index + 1));
+    });
+  });
+});
+t('NSA+ keeps above-threshold sessions off the days next to the long run', () => {
+  [[5, 0], [5, 6]].forEach(([restDay, longDay]) => ['balanced', 'speed_leaning'].forEach((variant) => {
+    const p = Pl.plan(Object.assign({}, baseState, { variant, restDay, longDay, durationValue: 8 }), Zres);
+    p.weeks.forEach((w) => w.days.forEach((d) => {
+      if (!/^(vo2|cv)_/.test(d.sessions[0].id)) return;
+      const gap = Math.min((longDay - d.dow + 7) % 7, (d.dow - longDay + 7) % 7);
+      ok(gap > 1, variant + ' long ' + longDay + ': ' + d.sessions[0].title + ' is next to the long run');
+    }));
+  }));
+});
+
+/* ================= titles describe the workout ================= */
+t('a title always states the rep count actually prescribed', () => {
+  Lib.TEMPLATES.forEach((tpl) => [35, 50, 62, 90, 120].forEach((slotMin) => {
+    const s = Lib.build(tpl.id, { zones: Zres.zones, unit: 'km', slotMin });
+    const m = s && s.title.match(/(\d+) × /);
+    if (m && s.params && s.params.reps != null) eq(Number(m[1]), s.params.reps, tpl.id + ' at ' + slotMin + ' min: ' + s.title);
+  }));
+  const ed = Lib.build('subt_s_10x3', { zones: Zres.zones, unit: 'km', slotMin: 62 }, { reps: 8, repDur: 4 });
+  eq(ed.title, '8 × 4 min sub-T', 'an edited session kept its old title');
+});
+
+/* ================= published Norwegian Singles paces ================= */
+t('published singles paces are off by default and match their race-pace definition', () => {
+  const mid = (z, k) => (z.zones[k].paceRaw[0] + z.zones[k].paceRaw[1]) / 2;
+  eq(Zres.nsm.paces, false);
+  const z = Z.resolve(Object.assign({}, baseState, { nsaPaces: 'published' }));
+  eq(z.nsm.paces, true);
+  near(z.zones.subt_med.paceRaw[1], 5100 / 21.0975, 1, '6 min reps should end at half-marathon pace');
+  ok(mid(z, 'subt_short') < mid(z, 'subt_med') && mid(z, 'subt_med') < mid(z, 'subt_long'), 'tiers out of order');
+  ['subt_short', 'subt_med', 'subt_long'].forEach((k) => ok(mid(z, k) < mid(Zres, k), k + ' should be faster than the default'));
+  ['easy', 'mp', 'lt2', 'cv', 'vo2'].forEach((k) => near(mid(z, k), mid(Zres, k), 0.01, k + ' should not move'));
+});
+t('published singles paces never leak into other methods or manual paces', () => {
+  const same = (ex) => {
+    const a = Z.resolve(Object.assign({}, baseState, ex)), b = Z.resolve(Object.assign({}, baseState, ex, { nsaPaces: 'published' }));
+    eq(b.nsm.paces, false);
+    eq(JSON.stringify(b.zones.subt_short.pace), JSON.stringify(a.zones.subt_short.pace));
+  };
+  same({ methodId: 'norwegian_double' });
+  same({ paceSource: 'manual', manualPace: { subt_short: { fast: 250, slow: 260 } } });
+  Z.PACE_SOURCES.filter((x) => x.kind === 'model' && !x.needsK && !x.needsRace2).forEach((x) =>
+    ok(Z.resolve(Object.assign({}, baseState, { nsaPaces: 'published', paceSource: x.id })).nsm.paces, x.id + ' gave no published paces'));
+});
+t('the published easy cap needs a maximum heart rate and only ever lowers the cap', () => {
+  const at = (maxHr) => Z.resolve(Object.assign({}, baseState, { nsaPaces: 'published', maxHr }));
+  eq(at(0).nsm.easyHr, false);
+  eq(at(0).zones.easy.hr.cap, Zres.zones.easy.hr.cap);
+  eq(at(195).zones.easy.hr.cap, 137);
+  ok(at(195).zones.easy.hr.min < at(195).zones.easy.hr.max);
+  eq(at(225).zones.easy.hr.cap, Zres.zones.easy.hr.cap, 'raised the cap');
+});
+
 /* ================= exports ================= */
 t('ICS output is well formed', () => {
   const p = Pl.plan(baseState, Zres);

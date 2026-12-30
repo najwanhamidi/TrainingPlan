@@ -239,7 +239,7 @@
   /* ---------- over/unders ---------- */
   add({ id: 'ou_6x_2over_2under', stim: 'over_under', title: '6 × (2 min over / 2 min under)', kind: 'custom', build: 'ouAlternate', params: { reps: 6, repMin: 4, repMax: 8, overMin: 2, underMin: 2, over: 'cv', under: 'steady' }, src: 'Canova alternations', why: 'Push above threshold, then clear it while still running fast. Trains production and clearance in the same breath.' });
   add({ id: 'ou_4x_3over_3under', stim: 'over_under', title: '4 × (3 min over / 3 min float)', kind: 'custom', build: 'ouAlternate', params: { reps: 4, repMin: 3, repMax: 6, overMin: 3, underMin: 3, over: 'lt2', under: 'mp' }, src: 'Magness over/under', why: 'Longer alternations with a marathon-pace float — closer to the demands of a hard half marathon.' });
-  add({ id: 'ou_km_alt', stim: 'over_under', title: '10 × (1 km over / 1 km under)', kind: 'custom', build: 'ouAlternate', params: { reps: 5, repMin: 3, repMax: 10, overDist: 1000, underDist: 1000, over: 'subt_short', under: 'mp' }, src: 'Canova marathon alternations', why: 'The marathon version: kilometre on, kilometre off, average landing right around race pace.' });
+  add({ id: 'ou_km_alt', stim: 'over_under', title: '5 × (1 km over / 1 km under)', kind: 'custom', build: 'ouAlternate', params: { reps: 5, repMin: 3, repMax: 10, overDist: 1000, underDist: 1000, over: 'subt_short', under: 'mp' }, src: 'Canova marathon alternations', why: 'The marathon version: kilometre on, kilometre off, average landing right around race pace.' });
   add({ id: 'ou_cont_wave', stim: 'over_under', title: '24 min continuous wave tempo', kind: 'custom', build: 'ouAlternate', params: { reps: 8, repMin: 6, repMax: 10, overMin: 1, underMin: 2, over: 'cv', under: 'subt_long' }, src: 'Wave tempo (Canova)', why: 'Short surges inside an unbroken tempo. Never stops, never settles.' });
   add({ id: 'ou_mona', stim: 'over_under', title: 'Mona fartlek (2×90 / 4×60 / 4×30 / 4×15 s)', kind: 'custom', build: 'monaFartlek', src: 'Chris Wardlaw for Steve Moneghetti', why: 'Twenty minutes, descending efforts, equal floats that must stay fast. An over/under session disguised as speed play.' });
 
@@ -470,7 +470,28 @@
       }
     }
     if (out.totalMin > (ctx.slotMin || 60) * 1.1) out.overrun = out.totalMin - (ctx.slotMin || 60);
+    out.title = titleFor(BY_ID[templateId], out.params);
     return out;
+  }
+
+  /* Rep counts are fitted to the runner and the slot, and can be edited, so a
+   * title that states the template's own count can end up describing a
+   * different workout. Rewrite whichever numbers have changed. */
+  function titleFor(t, p) {
+    const d = defaultParams(t);
+    const num = (x) => String(Math.round(x * 100) / 100);
+    let title = t.title;
+    const swap = (key, after) => {
+      if (d[key] == null || p[key] == null || Math.abs(d[key] - p[key]) < 1e-9) return;
+      const re = new RegExp('(^|[^\\d.])' + num(d[key]).replace('.', '\\.') + '(?=' + after + ')');
+      title = title.replace(re, (m, pre) => pre + num(p[key]));
+    };
+    swap('sets', ' sets? of ');
+    swap('reps', ' × ');
+    swap('repDur', ' min\\b');
+    swap('onSec', ' s on\\b');
+    swap('offSec', ' s off\\b');
+    return title;
   }
 
   function autoReps(out, ctx) {
@@ -1133,7 +1154,7 @@
 
   const API = {
     RECOVERY_MODES, STIMULI, STRENGTH, TEMPLATES: T, BY_ID, BY_STIM,
-    build, alternatives, defaultParams, paramBounds, evaluateDose, fmtMin, BUCKET
+    build, titleFor, alternatives, defaultParams, paramBounds, evaluateDose, fmtMin, BUCKET
   };
   root.Library = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
